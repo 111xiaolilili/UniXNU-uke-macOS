@@ -569,7 +569,7 @@ IOReturn NativeAdrenoSubmit::forgetVm(NativeAdrenoVm *vm,const NativeAdrenoRingC
     }
     bool used=table_vm_==vm;
     for(unsigned i=0;i<ring_count_;++i) {
-        const NativeAdrenoRing *r=ring(i);
+        NativeAdrenoRing *r=ring(i);
         /* useTable records the next table before the ring has space. If that submit was refused, the CP and the saved ring
          * may still point to the previous table even after all accepted work retires. Install the kernel table before freeing it. */
         used=used || r->table()==vm->ttbr0() || (table_mode_==2 && r->tablePending());
