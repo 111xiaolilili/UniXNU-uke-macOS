@@ -1,0 +1,83 @@
+name: fetch-xiaomi-firmware
+
+# Streams only the required partitions (bluetooth, modem, vendor, odm) from an
+# official Xiaomi Pad 7 (uke) Recovery ROM (.zip) on Xiaomi CDN via HTTP Range
+# requests, extracts the needed firmware blobs into .cache/firmware/, saves them
+# into GitHub Actions Cache (compatible with build-kernel.yml's uke-gpu-firmware-*
+# key), and deletes all temporary/extracted files before the job exits.
+
+on:
+  workflow_dispatch:
+    inputs:
+      rom:
+        description: 'Xiaomi Pad 7 Recovery ROM preset (卡刷包)'
+        type: choice
+        options:
+          - global
+          - cn
+        default: global
+      rom_url:
+        description: 'Optional custom Xiaomi CDN Recovery ROM (.zip) URL'
+        required: false
+        default: ''
+      partitions:
+        description: 'Comma-separated payload.bin partitions to stream'
+        required: false
+        default: 'bluetooth,modem,vendor,odm'
+      cache_key:
+        description: 'Cache key suffix (bump when updating firmware)'
+        required: false
+        default: 'v1'
+
+permissions:
+  contents: read
+
+jobs:
+  fetch-and-cache:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Check out the device repository
+        uses: actions/checkout@v4
+        with:
+          # Same relative path build-kernel.yml restores so Actions Cache matches.
+          path: UniXNU-uke
+
+      - name: Install partition extraction tools (erofs-utils, mtools, zstd)
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq erofs-utils mtools e2fsprogs zstd
+
+      - name: Stream Recovery ROM partitions from Xiaomi CDN and extract firmware
+        working-directory: UniXNU-uke
+        env:
+          ROM_PRESET: ${{ inputs.rom }}
+          ROM_URL: ${{ inputs.rom_url }}
+          PARTITIONS: ${{ inputs.partitions }}
+        run: |
+          set -euo pipefail
+          args=(--rom "$ROM_PRESET" --partitions "$PARTITIONS" --out .cache/firmware)
+          if [ -n "$ROM_URL" ]; then
+            args+=(--url "$ROM_URL")
+          fi
+          python3 scripts/fetch-xiaomi-firmware.py "${args[@]}"
+
+      - name: Save GPU firmware cache (for build-kernel.yml)
+        if: hashFiles('UniXNU-uke/.cache/firmware/uke-gpu/*') != ''
+        uses: actions/cache/save@v4
+        with:
+          path: UniXNU-uke/.cache/firmware/uke-gpu
+          key: uke-gpu-firmware-${{ inputs.cache_key }}
+
+      - name: Save full Xiaomi firmware cache
+        uses: actions/cache/save@v4
+        with:
+          path: UniXNU-uke/.cache/firmware
+          key: uke-xiaomi-firmware-${{ inputs.cache_key }}
+
+      - name: Clean up extracted firmware and temp files
+        if: always()
+        run: |
+          rm -rf UniXNU-uke/.cache/firmware /tmp/uke-xiaomi-fw-*
+          echo "Cleanup complete."
