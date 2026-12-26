@@ -243,6 +243,28 @@ int main() {
     badUbwcDma[1].ubwc = {true, 139264u, 8192u, 256u, 27582464u};
     assert(!ops->canScanout(ops->context, badUbwcDma, 3u));
 
+    // 9. SM7675 rotation frame (captured on r82k): scaled UBWC desktop (VIG0+VIG1) +
+    //    slightly scaled linear cursor (128x128 -> 123x123) normalized to 1:1 on DMA0.
+    native_dpu::LayerDesc rot[2]{};
+    rot[0] = ubwcLayer;
+    rot[0].geom = {0u, 0u, 3200u, 2136u, 64u, 86u, 3072u, 2050u};
+    rot[1] = tri[2];
+    rot[1].geom = {0u, 0u, 128u, 128u, 74u, 2013u, 123u, 123u};
+    assert(ops->canScanout(ops->context, rot, 2u));
+    assert(ops->present(ops->context, rot, 2u, false, &hint));
+    const uint32_t expectedRotPipes = (1u << 0u) | (1u << 1u) | (1u << 4u);
+    assert(gDpu9.lastPlan.pipeMask == expectedRotPipes);
+    assert(mock.mdp[sm8550_dpu9::dmaBase(0u) + sm8550_dpu9::kSsppSrcSize] == ((123u << 16) | 123u));
+    assert(mock.mdp[sm8550_dpu9::dmaBase(0u) + sm8550_dpu9::kSsppOutSize] == ((123u << 16) | 123u));
+    assert(mock.mdp[sm8550_dpu9::dmaBase(0u) + sm8550_dpu9::kSsppOutXy] == ((2013u << 16) | 74u));
+    assert((mock.mdp[sm8550_dpu9::vigBase(0u) + sm8550_dpu9::kSsppQseed4OpMode] & 1u) == 1u);
+    assert((mock.mdp[sm8550_dpu9::vigBase(1u) + sm8550_dpu9::kSsppQseed4OpMode] & 1u) == 1u);
+    assert(mock.mdp[sm8550_dpu9::vigBase(0u) + sm8550_dpu9::kSsppQseed4Offset + 0x20u] == 0x02040204u);
+    assert(mock.mdp[sm8550_dpu9::vigBase(0u) + sm8550_dpu9::kSsppQseed4Offset + 0x40u] == ((2136u << 16) | 1600u));
+    assert(mock.mdp[sm8550_dpu9::vigBase(0u) + sm8550_dpu9::kSsppQseed4Offset + 0x48u] == ((2050u << 16) | 1536u));
+    assert(mock.mdp[sm8550_dpu9::vigBase(1u) + sm8550_dpu9::kSsppQseed4Offset + 0x40u] == ((2136u << 16) | 1600u));
+    assert(mock.mdp[sm8550_dpu9::vigBase(1u) + sm8550_dpu9::kSsppQseed4Offset + 0x48u] == ((2050u << 16) | 1536u));
+
     ops->stop(ops->context);
 
     std::printf("PASS: ShengDpu9Backend host test (2-LM 3200x2136, mainline UBWC 4.0/4.3, SM7675 3-layer VIG0/1+DMA2/3+DMA0, safety guards, fast-flip, NV12+QSEED4, VFP DCS)\n");

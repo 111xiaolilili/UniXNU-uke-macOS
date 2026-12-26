@@ -402,6 +402,34 @@ static void convertLayers(const native_dpu::LayerDesc *layers, uint32_t count,
     }
 }
 
+// SM7675 only has VIG0/VIG1 (no VIG2/VIG3). During macOS screen rotation/zoom animations,
+// WindowServer submits a scaled desktop layer (consuming VIG0+VIG1) alongside a slightly
+// scaled linear cursor layer (e.g. 128x128 -> 123x123). Since DMA0 has no QSEED4 scaler,
+// normalizing a small linear overlay/cursor layer to 1:1 unscaled (clamping both src and
+// dst to min(sw,dw) x min(sh,dh)) keeps it inside both source and panel bounds and lets
+// DMA0 scan it out cleanly without demanding a non-existent VIG2 pipe.
+static bool isNormalizableCursorLayer(const native_dpu::LayerDesc &L) {
+    if (!L.active || L.ubwc.active || L.video.enabled()) return false;
+    return L.geom.sw > 0u && L.geom.sh > 0u && L.geom.dw > 0u && L.geom.dh > 0u &&
+           L.geom.sw <= 512u && L.geom.sh <= 512u && L.geom.dw <= 512u && L.geom.dh <= 512u;
+}
+
+static void normalizeSm7675Layers(const native_dpu::LayerDesc *src, uint32_t count,
+                                  native_dpu::LayerDesc *dst) {
+    const uint32_t n = count < native_dpu::kMaxLayers ? count : native_dpu::kMaxLayers;
+    for (uint32_t i = 0u; i < n; ++i) {
+        dst[i] = src[i];
+        if (i >= 1u && isNormalizableCursorLayer(dst[i]) && dst[i].geom.scaled()) {
+            const uint32_t w = (dst[i].geom.sw < dst[i].geom.dw) ? dst[i].geom.sw : dst[i].geom.dw;
+            const uint32_t h = (dst[i].geom.sh < dst[i].geom.dh) ? dst[i].geom.sh : dst[i].geom.dh;
+            dst[i].geom.sw = w;
+            dst[i].geom.sh = h;
+            dst[i].geom.dw = w;
+            dst[i].geom.dh = h;
+        }
+    }
+}
+
 static int findCursorLayerIdx(const native_dpu::LayerDesc *layers, uint32_t count) {
     if (!layers || count < 2u) return -1;
     for (int i = int(count) - 1; i >= 1; --i) {
@@ -586,7 +614,8 @@ static void programPipeFull(Dpu9State &st, const sm8550_dpu9::rm::Assign &a,
 
     // Proportional source crop for multi-LM horizontal split.
     const uint32_t srcRelX = L.geom.dw ? uint32_t((uint64_t(a.ox0 - L.geom.dx) * L.geom.sw) / L.geom.dw) : 0u;
-    const uint32_t srcW = L.geom.dw ? uint32_t((uint64_t(outW) * L.geom.sw) / L.geom.dw) : outW;
+    const uint32_t rawSrcW = L.geom.dw ? uint32_t((uint64_t(outW) * L.geom.sw) / L.geom.dw) : outW;
+    const uint32_t srcW = (rawSrcW > 0u) ? rawSrcW : 1u;
     const uint32_t srcH = L.geom.sh;
     const uint32_t srcX = L.geom.sx + srcRelX;
     const uint32_t srcY = L.geom.sy;
@@ -690,16 +719,43 @@ static void programPipeFull(Dpu9State &st, const sm8550_dpu9::rm::Assign &a,
         }
         st.io.wrMdp(st.io.cookie, base + sm8550_dpu9::kSsppSrcOpMode, opMode);
 
-        // QSEED4 v3.2 programming on VIG pipes.
+        // QSEED4 v3.2 programming on VIG pipes (aligned with Linux mainline dpu_hw_setup_scaler3).
         if (sm8550_dpu9::rm::isVig(a.pipe)) {
-            sm8550_dpu9::Qseed4Config qcfg{};
-            if (sm8550_dpu9::computeQseed4Config(srcW, srcH, outW, outH, L.video.enabled(), qcfg)) {
-                st.io.wrMdp(st.io.cookie, base + sm8550_dpu9::kSsppQseed4OpMode, qcfg.opMode);
-                if (qcfg.enabled) {
-                    st.io.wrMdp(st.io.cookie, base + sm8550_dpu9::kSsppQseed4Offset + 0x10u, qcfg.phaseStepX);
-                    st.io.wrMdp(st.io.cookie, base + sm8550_dpu9::kSsppQseed4Offset + 0x14u, qcfg.phaseStepY);
-                    st.io.wrMdp(st.io.cookie, base + sm8550_dpu9::kSsppQseed4Offset + 0x20u, (qcfg.preloadY << 16) | qcfg.preloadX);
-                }
+            const bool isYuv = L.video.enabled();
+            const bool is10Bit = isYuv ? L.video.tenBit
+                                       : (L.format == native_dpu::kFmtL10r || L.format == native_dpu::kFmtRgba16f);
+            const bool hasAlpha = !isYuv;
+            const bool needScale = (srcW != outW) || (srcH != outH) || isYuv;
+            const uint32_t qbase = base + sm8550_dpu9::kSsppQseed4Offset;
+            if (needScale && outW > 0u && outH > 0u) {
+                const uint32_t stepX = uint32_t(((uint64_t(srcW) << 21) / outW) & 0xFFFFFFu);
+                const uint32_t stepY = uint32_t(((uint64_t(srcH) << 21) / outH) & 0xFFFFFFu);
+                const uint32_t uvSrcW = isYuv ? (srcW / 2u) : srcW;
+                const uint32_t uvSrcH = isYuv ? (srcH / 2u) : srcH;
+                const uint32_t uvStepX = isYuv ? (stepX / 2u) : stepX;
+                const uint32_t uvStepY = isYuv ? (stepY / 2u) : stepY;
+                // DPU_QSEED4_DEFAULT_PRELOAD_H=0x4, DPU_QSEED4_DEFAULT_PRELOAD_V=0x2
+                constexpr uint32_t kQseed4Preload = (0x4u << 0) | (0x2u << 8) | (0x4u << 16) | (0x2u << 24);
+                st.io.wrMdp(st.io.cookie, qbase + 0x90u, 0u); // QSEED3_PHASE_INIT_Y_H
+                st.io.wrMdp(st.io.cookie, qbase + 0x94u, 0u); // QSEED3_PHASE_INIT_Y_V
+                st.io.wrMdp(st.io.cookie, qbase + 0x98u, 0u); // QSEED3_PHASE_INIT_UV_H
+                st.io.wrMdp(st.io.cookie, qbase + 0x9Cu, 0u); // QSEED3_PHASE_INIT_UV_V
+                st.io.wrMdp(st.io.cookie, qbase + 0x10u, stepX);   // QSEED3_PHASE_STEP_Y_H
+                st.io.wrMdp(st.io.cookie, qbase + 0x14u, stepY);   // QSEED3_PHASE_STEP_Y_V
+                st.io.wrMdp(st.io.cookie, qbase + 0x18u, uvStepX); // QSEED3_PHASE_STEP_UV_H
+                st.io.wrMdp(st.io.cookie, qbase + 0x1Cu, uvStepY); // QSEED3_PHASE_STEP_UV_V
+                st.io.wrMdp(st.io.cookie, qbase + 0x20u, kQseed4Preload);
+                st.io.wrMdp(st.io.cookie, qbase + 0x40u, ((srcH & 0x1FFFFu) << 16) | (srcW & 0x1FFFFu));     // SRC_SIZE_Y_RGB_A
+                st.io.wrMdp(st.io.cookie, qbase + 0x44u, ((uvSrcH & 0x1FFFFu) << 16) | (uvSrcW & 0x1FFFFu)); // SRC_SIZE_UV
+                st.io.wrMdp(st.io.cookie, qbase + 0x48u, ((outH & 0x1FFFFu) << 16) | (outW & 0x1FFFFu));     // DST_SIZE
+                // BIT(0)=EN, y_rgb_filter=DPU_SCALE_BIL(3)<<16, blend_cfg=BIT(31)
+                uint32_t qOpMode = 1u | (3u << 16) | (1u << 31);
+                if (isYuv) qOpMode |= (1u << 12) | (3u << 24);
+                if (!is10Bit) qOpMode |= (1u << 14);
+                if (hasAlpha) qOpMode |= (1u << 10) | (1u << 29); // alpha_en + DPU_SCALE_ALPHA_BIL(1)<<29
+                st.io.wrMdp(st.io.cookie, qbase + 0x04u, qOpMode); // QSEED3_OP_MODE written LAST
+            } else {
+                st.io.wrMdp(st.io.cookie, qbase + 0x04u, 0u);
             }
         }
         // SmartDMA Multi-Rect mode control.
@@ -929,8 +985,11 @@ static bool dpu9CanScanout(void *ctx, const native_dpu::LayerDesc *layers, uint3
         if (layers[i].active) { anyActive = true; break; }
     }
     if (!anyActive) return true; // 0-layer solid-background frame supported via LM border color
+    if (layerCount > native_dpu::kMaxLayers) return false;
+    native_dpu::LayerDesc norm[native_dpu::kMaxLayers]{};
+    normalizeSm7675Layers(layers, layerCount, norm);
     sm8550_dpu9::rm::Plan plan{};
-    return validateAndPlan(*st, layers, layerCount, plan);
+    return validateAndPlan(*st, norm, layerCount, plan);
 }
 
 static bool dpu9PresentImpl(void *ctx, const native_dpu::LayerDesc *layers, uint32_t layerCount,
@@ -1025,6 +1084,11 @@ static bool dpu9PresentImpl(void *ctx, const native_dpu::LayerDesc *layers, uint
         }
         layers = synth;
     }
+
+    if (layerCount > native_dpu::kMaxLayers) return false;
+    native_dpu::LayerDesc norm[native_dpu::kMaxLayers]{};
+    normalizeSm7675Layers(layers, layerCount, norm);
+    layers = norm;
 
     const native_dpu::FetchLayout nextLayout = native_dpu::FetchLayout::fromLayers(layers, layerCount, backgroundArgb);
     const bool curModeChanged = (curMode != st->lastCurMode);
