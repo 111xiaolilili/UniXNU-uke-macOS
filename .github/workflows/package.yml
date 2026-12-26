@@ -31,7 +31,14 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  prepare-firmware:
+    uses: ./.github/workflows/fetch-xiaomi-firmware.yml
+    with:
+      checkout_path: device
+      cache_key: v1
+
   package:
+    needs: prepare-firmware
     runs-on: macos-26
     timeout-minutes: 360
     env:
@@ -74,6 +81,13 @@ jobs:
           repository: Allenwdk/uefi-uke
           path: uefi-uke
           submodules: recursive
+
+      - name: Restore Xiaomi firmware cache (GPU, VPU, touch, Bluetooth, devauth)
+        uses: actions/cache/restore@v4
+        with:
+          path: device/.cache/firmware
+          key: uke-xiaomi-firmware-device-v1
+          restore-keys: uke-xiaomi-firmware-device-
 
       - name: tools
         run: |
