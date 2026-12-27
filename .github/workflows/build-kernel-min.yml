@@ -270,6 +270,17 @@ jobs:
           ./unixnu fetch xnu libplatform libdispatch AvailabilityVersions libpthread \
                           corecrypto-2023 IOStorageFamily -D ../UniXNU-uke
 
+      - name: Fetch locked Linux driver sources (Ath12kWifi + QcomIris)
+        working-directory: UniXNU-uke
+        run: |
+          set -x
+          if [ -f drivers/Ath12kWifi/tools/fetch-sources.py ]; then
+            python3 drivers/Ath12kWifi/tools/fetch-sources.py
+          fi
+          if [ -f drivers/QcomIris/tools/fetch-sources.py ]; then
+            python3 drivers/QcomIris/tools/fetch-sources.py
+          fi
+
       - name: Fetch the target IPSW members
         working-directory: UniXNU
         run: |
