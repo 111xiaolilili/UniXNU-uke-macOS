@@ -519,7 +519,6 @@ if hid_abi_path.is_file():
     iohid_candidates = [
         ROOT / 'refer/IOHIDFamily',
         ROOT / '.cache/IOHIDFamily',
-        Path('/home/tonghua/Code/mcOS/workspace/UniXNU/out/feeds/IOHIDFamily-f53ac321'),
     ]
     iohid = next((p for p in iohid_candidates if (p / 'IOHIDFamily/IOHIDDevice.h').is_file()), None)
     if iohid is None:
@@ -527,6 +526,10 @@ if hid_abi_path.is_file():
         subprocess.run(['git', 'clone', '-q', '--depth', '1',
                         'https://github.com/apple-oss-distributions/IOHIDFamily.git', str(iohid)], check=True)
     hid_inc = HID_OUT / 'include'
+    hid_inc.mkdir(parents=True, exist_ok=True)
+    # Shadow userspace MacOSX SDK MacTypes.h (which redefines AbsoluteTime/Boolean/Debugger
+    # against XNU kernel libkern/OSTypes.h when IOHIDDescriptorParser.h includes <MacTypes.h>).
+    (hid_inc / 'MacTypes.h').write_text('#pragma once\n#include <libkern/OSTypes.h>\n')
     for src_sub, dst_sub in ((iohid / 'IOHIDFamily', 'IOKit/hid'),
                              (iohid / 'IOHIDSystem/IOKit/hidsystem', 'IOKit/hidsystem')):
         dst_dir = hid_inc / dst_sub
