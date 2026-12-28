@@ -162,7 +162,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: /home/runner/.local/xnu-linux
-          key: xnu-linux-tc-v2-${{ runner.os }}-${{ hashFiles('xnu-linux-toolchain/bootstrap.sh', 'xnu-linux-toolchain/toolchain/**', 'UniXNU/scripts/linux/setup-toolchain.py', 'UniXNU/scripts/linux/iig-port-darwin-target.patch') }}
+          key: xnu-linux-tc-v3-${{ runner.os }}-${{ hashFiles('xnu-linux-toolchain/bootstrap.sh', 'xnu-linux-toolchain/toolchain/**', 'UniXNU/scripts/linux/setup-toolchain.py', 'UniXNU/scripts/linux/iig-port-darwin-target.patch') }}
 
       - name: Bootstrap xnu-linux-toolchain (cache miss only)
         if: steps.tc-cache.outputs.cache-hit != 'true'
@@ -192,7 +192,11 @@ jobs:
           clang -target arm64e-apple-ios17.0 -c /tmp/cc_kext_stub.c -o /tmp/cc_kext_stub.o
           llvm-ar rcs "$XNU_LINUX_PREFIX/lib/libcc_kext_arm64e.a" /tmp/cc_kext_stub.o
           # Build the real DriverKit interface generator (iig-port); the Python
-          # shim in the toolchain does not emit every required forwarder.
+          # shim in the toolchain does not emit every required forwarder. Keep a
+          # copy of that Python shim as iig.py.bak: build-macos27-legacy-display
+          # uses it for the IOHIDFamily HIDDriverKit headers.
+          cp -f "$PREFIX/bin/iig" "$PREFIX/bin/iig.py.bak"
+          chmod +x "$PREFIX/bin/iig.py.bak"
           IIG_COMMIT=$(python3 - "$GITHUB_WORKSPACE/UniXNU/scripts/linux/setup-toolchain.py" <<'PY'
           import re, sys
           print(re.search(r"IIG_PORT_COMMIT = '([0-9a-f]+)'", open(sys.argv[1]).read()).group(1))
