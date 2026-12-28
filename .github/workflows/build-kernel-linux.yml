@@ -134,10 +134,23 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y -qq --no-install-recommends \
             clang lld llvm cmake ninja-build make flex bison autoconf automake libtool \
-            pkg-config libdispatch-dev libblocksruntime-dev uuid-dev libssl-dev libxml2-dev \
+            pkg-config libblocksruntime-dev uuid-dev libssl-dev libxml2-dev \
             mtools device-tree-compiler unifdef tcsh python3-yaml zlib1g-dev libbz2-dev
           clang --version
           ld.lld --version
+          # Ubuntu 24.04 ships no libdispatch-dev apt package; build swift-corelibs-libdispatch into /usr/local
+          if ! ldconfig -p | grep -q libdispatch; then
+            git clone -q --depth 1 --branch release/6.0 https://github.com/swiftlang/swift-corelibs-libdispatch.git /tmp/libdispatch
+            cmake -S /tmp/libdispatch -B /tmp/libdispatch-build -G Ninja \
+              -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ \
+              -DCMAKE_BUILD_TYPE=Release -DENABLE_SWIFT=OFF -DBUILD_TESTING=OFF \
+              -DCMAKE_INSTALL_PREFIX=/usr/local
+            ninja -C /tmp/libdispatch-build
+            sudo ninja -C /tmp/libdispatch-build install
+            sudo ldconfig
+            rm -rf /tmp/libdispatch /tmp/libdispatch-build
+          fi
+          ldconfig -p | grep libdispatch
 
       - name: Restore or build xnu-linux-toolchain prefix (cached)
         id: tc-cache
@@ -327,6 +340,7 @@ jobs:
           (cd "$TREE" && bash scripts/build-xnu-4k-baseline.sh)
           NATIVE="$OBJ_DIR/mach.development.bcm2837.unstripped.noctf"
           test -f "$NATIVE"
+          python3 "$PWD/UniXNU-uke/scripts/check-16k-contract.py" --repo "$PWD/UniXNU-uke" --macho "$NATIVE"
 
           # Prelink kernelcache unless skipped
           if [ "${{ env.UKE_SKIP_PRELINK }}" != "true" ]; then
