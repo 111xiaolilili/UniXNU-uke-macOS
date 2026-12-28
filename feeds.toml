@@ -50,12 +50,12 @@ commit = "a4f768f65f08cd7c1b1e33588a1d600774641049"
 [[source]]
 name = "NativeMetal"
 kind = "driver"
-# Adreno 732 (0x43030b00 / FD735) 5-point specialization on UniXNU/NativeMetal@7b8620c
-# (shfl.xor derivatives, PC_UNKNOWN_9E24=0x01585600, 3-SP PVT_MEM, 768 KiB CCU small-UI SYSMEM,
-# isSharedSrTiled UBWC & familyName=Adreno732). Real-device verified on uke r80e (Metal 10,151).
+# Adreno 732 (0x43030b00 / FD735) v3 specialization on UniXNU/NativeMetal@7b8620c:
+# HW-VSC (8 MiB), Binning VS, Empty-Tile Skip, Per-Draw SDS & Bpp-aware CCU.
+# Real-device verified on uke (NativeAdrenoMetalV2 cb282cf).
 git = "https://github.com/TongHuaQWQ/NativeMetal.git"
-ref = "feat/uke-a732-7b8620c"
-commit = "742852b"
+ref = "feat/uke-a732-v3-vsc-gmem"
+commit = "cb282cfd175ce384c942bd58f9ee652d96912f72"
 
 # USB device mode, the way the same-device upstream runs it: the Qualcomm subclass of the original
 # AppleUSBXDCI in this fileset. Allenwdk/UniXNU-uke pins the same commit and drives it with the board
