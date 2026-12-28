@@ -276,4 +276,5 @@ zzzzzzzzzz-sheng-sigp-reinit-assert.patch
 ../exp-16k/macos-swapin-io-priority.patch
 ../exp-16k/macos-jetsam-swap-policy.patch
 ../exp-16k/uke-enable-16k-pg.patch
+../exp-16k/sheng-edge-prime-cpu.patch
 ../exp-16k/uke-sm7675-x4-scheduler.patch
