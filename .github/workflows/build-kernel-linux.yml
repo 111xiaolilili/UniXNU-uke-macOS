@@ -234,6 +234,9 @@ jobs:
       - name: Fetch Apple references, IPSW members & locked Linux driver sources
         run: |
           set -x
+          # ipsw fetch needs lzfse from the toolchain prefix (installed by bootstrap.sh)
+          export UNIXNU_TOOLCHAIN="$XNU_LINUX_PREFIX"
+          export PATH="$XNU_LINUX_PREFIX/bin:$PATH"
           (cd UniXNU && ./unixnu fetch xnu libplatform libdispatch AvailabilityVersions libpthread corecrypto-2023 IOStorageFamily -D ../UniXNU-uke)
           (cd UniXNU-uke && python3 drivers/Ath12kWifi/tools/fetch-sources.py && python3 drivers/QcomIris/tools/fetch-sources.py)
           (cd UniXNU && ./unixnu ipsw fetch -D ../UniXNU-uke)
