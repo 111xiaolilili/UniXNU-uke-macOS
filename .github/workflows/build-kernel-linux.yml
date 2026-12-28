@@ -133,7 +133,7 @@ jobs:
           set -x
           sudo apt-get update -qq
           sudo apt-get install -y -qq --no-install-recommends \
-            clang lld llvm cmake ninja-build make flex bison autoconf automake libtool \
+            clang lld llvm llvm-dev libclang-dev cmake ninja-build make flex bison autoconf automake libtool \
             pkg-config libblocksruntime-dev uuid-dev libssl-dev libxml2-dev \
             mtools device-tree-compiler unifdef tcsh python3-yaml zlib1g-dev libbz2-dev
           clang --version
@@ -162,7 +162,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: /home/runner/.local/xnu-linux
-          key: xnu-linux-tc-v1-${{ runner.os }}-${{ hashFiles('xnu-linux-toolchain/bootstrap.sh', 'xnu-linux-toolchain/toolchain/**') }}
+          key: xnu-linux-tc-v2-${{ runner.os }}-${{ hashFiles('xnu-linux-toolchain/bootstrap.sh', 'xnu-linux-toolchain/toolchain/**', 'UniXNU/scripts/linux/setup-toolchain.py', 'UniXNU/scripts/linux/iig-port-darwin-target.patch') }}
 
       - name: Bootstrap xnu-linux-toolchain (cache miss only)
         if: steps.tc-cache.outputs.cache-hit != 'true'
@@ -170,11 +170,19 @@ jobs:
         run: |
           set -x
           ./bootstrap.sh --prefix "$XNU_LINUX_PREFIX" --jobs "$(nproc)"
-          mkdir -p "$XNU_LINUX_PREFIX/CommandLineTools/usr/bin" "$XNU_LINUX_PREFIX/XcodeDefault.xctoolchain/usr/bin" "$XNU_LINUX_PREFIX/lib"
+          PREFIX="$XNU_LINUX_PREFIX"
+          CLT="$PREFIX/CommandLineTools/usr"
+          XTC="$PREFIX/XcodeDefault.xctoolchain/usr"
+          mkdir -p "$CLT/bin" "$CLT/libexec" "$XTC/bin" "$PREFIX/lib" "$PREFIX/llvm/bin"
           for t in clang clang++ llvm-ar llvm-nm llvm-objcopy llvm-strip ld.lld; do
             p=$(command -v "$t" || true)
-            [ -n "$p" ] && ln -sf "$p" "$XNU_LINUX_PREFIX/XcodeDefault.xctoolchain/usr/bin/$t"
+            [ -n "$p" ] && ln -sf "$p" "$XTC/bin/$t"
           done
+          ln -sf "$(command -v clang)" "$PREFIX/llvm/bin/clang"
+          ln -sf "$(command -v clang++)" "$PREFIX/llvm/bin/clang++"
+          ln -sf "$PREFIX/bin/ld" "$CLT/bin/ld"
+          ln -sf "$PREFIX/bin/host-clang" "$CLT/bin/xnu-host-cc"
+          ln -sf "$PREFIX/bin/migcom" "$CLT/libexec/migcom"
           # Build minimal 3-symbol arm64e libcc_kext stub
           cat <<'EOF' > /tmp/cc_kext_stub.c
           int __cxa_atexit(void (*f)(void *), void *a, void *d) { (void)f; (void)a; (void)d; return 0; }
@@ -183,7 +191,38 @@ jobs:
           EOF
           clang -target arm64e-apple-ios17.0 -c /tmp/cc_kext_stub.c -o /tmp/cc_kext_stub.o
           llvm-ar rcs "$XNU_LINUX_PREFIX/lib/libcc_kext_arm64e.a" /tmp/cc_kext_stub.o
-          ls -la "$XNU_LINUX_PREFIX/bin" "$XNU_LINUX_PREFIX/lib/libcc_kext_arm64e.a"
+          # Build the real DriverKit interface generator (iig-port); the Python
+          # shim in the toolchain does not emit every required forwarder.
+          IIG_COMMIT=$(python3 - "$GITHUB_WORKSPACE/UniXNU/scripts/linux/setup-toolchain.py" <<'PY'
+          import re, sys
+          print(re.search(r"IIG_PORT_COMMIT = '([0-9a-f]+)'", open(sys.argv[1]).read()).group(1))
+          PY
+          )
+          IIG_WORK=/tmp/iig-port
+          rm -rf "$IIG_WORK"
+          git init -q "$IIG_WORK"
+          git -C "$IIG_WORK" fetch -q --depth 1 https://github.com/Nyktis/iig-port "$IIG_COMMIT"
+          git -C "$IIG_WORK" checkout -q FETCH_HEAD
+          patch -d "$IIG_WORK" -p1 --batch --forward -i "$GITHUB_WORKSPACE/UniXNU/scripts/linux/iig-port-darwin-target.patch"
+          LLVM_CONFIG=$(command -v llvm-config || true)
+          if [ -z "$LLVM_CONFIG" ]; then
+            for v in 21 20 19 18; do
+              if command -v "llvm-config-$v" >/dev/null; then LLVM_CONFIG="llvm-config-$v"; break; fi
+            done
+          fi
+          test -n "$LLVM_CONFIG"
+          LLVM_BINDIR=$($LLVM_CONFIG --bindir)
+          LLVM_LIBDIR=$($LLVM_CONFIG --libdir)
+          LLVM_CXX="$LLVM_BINDIR/clang++"
+          [ -x "$LLVM_CXX" ] || LLVM_CXX=$(command -v clang++)
+          IIG_RESOURCE=$("$LLVM_BINDIR/clang" -print-resource-dir)
+          "$LLVM_CXX" $($LLVM_CONFIG --cxxflags --ldflags) -std=c++17 \
+            -DUNIXNU_CLANG_RESOURCE_DIR="\"$IIG_RESOURCE\"" \
+            "$IIG_WORK/iig.cpp" -Wl,-rpath,"$LLVM_LIBDIR" -lclang -ldl \
+            -o "$PREFIX/bin/iig-real"
+          ln -sf iig-real "$PREFIX/bin/iig"
+          ln -sf "$PREFIX/bin/iig" "$XTC/bin/iig"
+          ls -la "$PREFIX/bin" "$PREFIX/lib/libcc_kext_arm64e.a" "$CLT/bin" "$CLT/libexec" "$XTC/bin"
 
       - name: Restore Xiaomi firmware cache
         uses: actions/cache/restore@v4
@@ -251,8 +290,10 @@ jobs:
           export XCTOOLCHAIN_PREFIX="$PREFIX/XcodeDefault.xctoolchain/usr"
           export XNU_TOOLCHAIN_BIN="$CLT_PREFIX/bin $XNU_LINUX_PREFIX/bin $XCTOOLCHAIN_PREFIX/bin"
           export UNIXNU_HOST_CCTOOLS_INCLUDE="$PREFIX/cctools/include"
-          export HOST_COMPAT_CFLAGS=""
-          export HOST_COMPAT_LIBS=""
+          # Host-tool compatibility shims from the toolchain prefix (see its env.sh).
+          export HOST_COMPAT_CFLAGS="-include $PREFIX/include/compat/hostcompat.h -I$PREFIX/include/compat -I$PREFIX/cctools/include -I\$(SRCROOT)/EXTERNAL_HEADERS"
+          export HOST_COMPAT_LIBS="-L$PREFIX/lib -lhostcompat -luuid"
+          export UNIXNU_HOST_COMPAT_INCLUDE="$PREFIX/include/compat"
           export PATH="$PREFIX/bin:$CLT_PREFIX/bin:$XCTOOLCHAIN_PREFIX/bin:$PATH"
           export LC_ALL=C
           export ZERO_AR_DATE=1
@@ -350,21 +391,21 @@ jobs:
           test -f "$NATIVE"
           python3 "$PWD/UniXNU-uke/scripts/check-16k-contract.py" --repo "$PWD/UniXNU-uke" --macho "$NATIVE"
 
-          # Prelink kernelcache unless skipped
-          if [ "${{ env.UKE_SKIP_PRELINK }}" != "true" ]; then
-            (cd UniXNU && ./unixnu build kernel -D ../UniXNU-uke --prelink-only || python3 - "$PWD/UniXNU" "$PWD/UniXNU-uke" <<'PY'
+          # Prelink kernelcache (or stage the native kernel when prelink is skipped)
+          python3 - "$PWD/UniXNU" "$PWD/UniXNU-uke" <<'PY'
           import os, sys
           from pathlib import Path
           unixnu, device = Path(sys.argv[1]), Path(sys.argv[2])
           sys.path.insert(0, str(unixnu / 'scripts'))
           from unixnu import cli, config, feeds, kernel
-          args = cli.parser().parse_args(['build', 'kernel', '-D', str(device)])
+          argv = ['build', 'kernel', '-D', str(device)]
+          if os.environ.get('UKE_SKIP_PRELINK', 'false') == 'true':
+              argv.append('--skip-prelink')
+          args = cli.parser().parse_args(argv)
           ctx = config.Context(args)
           ctx.modules = feeds.resolve(ctx)
-          kernel.prelink(ctx, dict(os.environ))
+          kernel.prelink(ctx)
           PY
-            )
-          fi
 
       - name: Collect artifacts (always)
         if: always()
