@@ -141,9 +141,13 @@ jobs:
           # Ubuntu 24.04 ships no libdispatch-dev apt package; build swift-corelibs-libdispatch into /usr/local
           if ! ldconfig -p | grep -q libdispatch; then
             git clone -q --depth 1 --branch release/6.0 https://github.com/swiftlang/swift-corelibs-libdispatch.git /tmp/libdispatch
+            # Strip -Werror from DispatchCompilerWarnings.cmake because target flags come AFTER CMAKE_C_FLAGS
+            # and clang 18+ flags -Wcast-function-type-mismatch in data.c / apply.c under -Werror.
+            sed -i 's/-Werror//g' /tmp/libdispatch/cmake/modules/DispatchCompilerWarnings.cmake
             cmake -S /tmp/libdispatch -B /tmp/libdispatch-build -G Ninja \
               -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ \
-              -DCMAKE_C_FLAGS="-Wno-error" -DCMAKE_CXX_FLAGS="-Wno-error" \
+              -DCMAKE_C_FLAGS="-Wno-cast-function-type-mismatch" \
+              -DCMAKE_CXX_FLAGS="-Wno-cast-function-type-mismatch" \
               -DCMAKE_BUILD_TYPE=Release -DENABLE_SWIFT=OFF -DBUILD_TESTING=OFF \
               -DCMAKE_INSTALL_PREFIX=/usr/local
             ninja -C /tmp/libdispatch-build
