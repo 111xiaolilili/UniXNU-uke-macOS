@@ -437,3 +437,8 @@ jobs:
           path: artifacts/
           if-no-files-found: warn
           retention-days: 14
+
+  apple-auth-store:
+    uses: ./.github/workflows/build-apple-auth-store.yml
+    with:
+      pagesize: '16384'

@@ -30,7 +30,7 @@ on:
       defconfig:
         description: 'Device defconfig to build (uke-nodisplay skips the audit-gated display archive)'
         required: true
-        default: 'uke_defconfig'
+        default: 'uke-macos_defconfig'
         type: choice
         options:
           - uke_defconfig
@@ -685,11 +685,11 @@ jobs:
           ls -lR artifacts | head -60
 
       - name: Sign OTA payload with Ed25519 (optional OTA_SIGNING_KEY)
-        if: ${{ always() && secrets.OTA_SIGNING_KEY != '' }}
+        if: always()
         env:
           OTA_SIGNING_KEY: ${{ secrets.OTA_SIGNING_KEY }}
         run: |
-          if [ -f artifacts/kernel.macho ] && [ -f UniXNU-uke/scripts/sign-ota.py ]; then
+          if [ -n "${OTA_SIGNING_KEY:-}" ] && [ -f artifacts/kernel.macho ] && [ -f UniXNU-uke/scripts/sign-ota.py ]; then
             python3 -c 'import cryptography' 2>/dev/null || python3 -m pip install --quiet cryptography
             python3 UniXNU-uke/scripts/sign-ota.py sign-file \
               --key-env OTA_SIGNING_KEY \
@@ -706,3 +706,8 @@ jobs:
           path: artifacts/
           if-no-files-found: warn
           retention-days: 14
+
+  apple-auth-store:
+    uses: ./.github/workflows/build-apple-auth-store.yml
+    with:
+      pagesize: '16384'
