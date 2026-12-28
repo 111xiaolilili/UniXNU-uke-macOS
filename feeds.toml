@@ -157,8 +157,7 @@ local = "drivers/QcomIris"
 [[source]]
 name = "ArmSmmu4K"
 kind = "kit"
-git = "https://github.com/UniXNU/ArmSmmu4K.git"
-commit = "83969cd874503e65997ff7639f7dcf3d0a92cd17"
+local = "kits/ArmSmmu4K"
 
 [[source]]
 name = "XnuPrelink"
