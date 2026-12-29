@@ -35,7 +35,7 @@ jobs:
     uses: ./.github/workflows/fetch-xiaomi-firmware.yml
     with:
       checkout_path: device
-      cache_key: v1
+      cache_key: v2
 
   package:
     needs: prepare-firmware

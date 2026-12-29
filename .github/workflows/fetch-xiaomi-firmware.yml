@@ -68,7 +68,7 @@ jobs:
     timeout-minutes: 30
     env:
       CHECKOUT_PATH: ${{ inputs.checkout_path || 'UniXNU-uke' }}
-      CACHE_KEY: ${{ inputs.cache_key || 'v1' }}
+      CACHE_KEY: ${{ inputs.cache_key || 'v2' }}
 
     steps:
       - name: Check out the device repository
@@ -115,7 +115,7 @@ jobs:
         uses: actions/cache/save@v4
         with:
           path: ${{ inputs.checkout_path || 'UniXNU-uke' }}/.cache/firmware/uke-gpu
-          key: uke-gpu-firmware-${{ inputs.cache_key || 'v1' }}
+          key: uke-gpu-firmware-${{ inputs.cache_key || 'v2' }}
 
       - name: Save full Xiaomi firmware cache
         if: steps.fw-cache.outputs.cache-hit != 'true'

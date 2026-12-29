@@ -57,7 +57,7 @@ jobs:
     uses: ./.github/workflows/fetch-xiaomi-firmware.yml
     with:
       checkout_path: UniXNU-uke
-      cache_key: v1
+      cache_key: v2
 
   kernel:
     runs-on: macos-latest
