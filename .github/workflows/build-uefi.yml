@@ -166,9 +166,9 @@ jobs:
           empty_rd.write_bytes(b'')
           boot_img = pathlib.Path('out-uefi/boot-uke-unified.img')
 
-          if shutil.which('mkbootimg'):
+          if pathlib.Path('/usr/bin/mkbootimg').is_file():
               subprocess.run([
-                  'mkbootimg',
+                  '/usr/bin/python3', '/usr/bin/mkbootimg',
                   '--kernel', str(kernel_gz),
                   '--ramdisk', str(empty_rd),
                   '--header_version', '4',
@@ -177,13 +177,12 @@ jobs:
                   '-o', str(boot_img),
               ], check=True)
           else:
-              # Minimal spec-compliant Android boot v4 image packer fallback
+              # Spec-compliant Android boot v4 image packer fallback
               kbytes = kernel_gz.read_bytes()
               hdr = bytearray(4096)
               hdr[0:8] = b'ANDROID!'
-              struct.pack_into('<IIIIIIIIII', hdr, 8, len(kbytes), 0, 0, 0, 4, 0, 0, 0, 0, 0)
-              struct.pack_into('<I', hdr, 40, 4)      # header_version = 4
-              struct.pack_into('<I', hdr, 1580, 1584) # header_size
+              struct.pack_into('<IIII', hdr, 8, len(kbytes), 0, 0x1E0001AC, 1584)
+              struct.pack_into('<I', hdr, 40, 4)  # header_version = 4
               pad = (4096 - (len(kbytes) % 4096)) % 4096
               boot_img.write_bytes(bytes(hdr) + kbytes + bytes(pad))
 
