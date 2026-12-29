@@ -86,7 +86,7 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: device/.cache/firmware
-          key: uke-xiaomi-firmware-device-v1
+          key: uke-xiaomi-firmware-device-v2
           restore-keys: uke-xiaomi-firmware-device-
 
       - name: tools

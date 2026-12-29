@@ -81,7 +81,7 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: ${{ inputs.checkout_path || 'UniXNU-uke' }}/.cache/firmware
-          key: uke-xiaomi-firmware-${{ inputs.checkout_path || 'UniXNU-uke' }}-${{ inputs.cache_key || 'v1' }}
+          key: uke-xiaomi-firmware-${{ inputs.checkout_path || 'UniXNU-uke' }}-${{ inputs.cache_key || 'v2' }}
 
       - name: Install partition extraction tools (erofs-utils, mtools, zstd)
         if: steps.fw-cache.outputs.cache-hit != 'true'
@@ -122,7 +122,7 @@ jobs:
         uses: actions/cache/save@v4
         with:
           path: ${{ inputs.checkout_path || 'UniXNU-uke' }}/.cache/firmware
-          key: uke-xiaomi-firmware-${{ inputs.checkout_path || 'UniXNU-uke' }}-${{ inputs.cache_key || 'v1' }}
+          key: uke-xiaomi-firmware-${{ inputs.checkout_path || 'UniXNU-uke' }}-${{ inputs.cache_key || 'v2' }}
 
       - name: Clean up extracted firmware and temp files
         if: always()
