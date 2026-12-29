@@ -391,6 +391,11 @@ jobs:
           args = cli.parser().parse_args(['build', 'kernel', '-D', str(device)])
           ctx = config.Context(args)
           ctx.modules = feeds.resolve(ctx)
+          # Skip optional LTO RELEASE reference on Linux CI (avoids cctools ld64/libLTO
+          # version mismatch with LLVM 21 and saves ~6 min; prelink still resolves 0 stubbed).
+          kcfg = ctx.board.get('kernel')
+          if kcfg and 'archives' in kcfg:
+              kcfg['archives'] = [a for a in kcfg['archives'] if 'build-fileset-release-reference.py' not in str(a)]
           kernel.build_archives(ctx, dict(os.environ))
           PY
 
