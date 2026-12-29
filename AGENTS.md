@@ -97,6 +97,35 @@ The repository uses **decoupled CI workflows** so kernel, GPU, and auth/store us
 
 ---
 
+## 3.5 Memory Architecture: 8 GB Primary, 12 GB Auto-Compatible (Single Universal Kernel)
+
+This repository targets **8 GB as the primary hardware-verified SKU** (`7.19 GiB` usable RAM) while keeping **full 12 GB compatibility in the exact same kernel build** — do **NOT** fork or compile a separate 12 GB kernel.
+
+### How 8 GB & 12 GB Work Together Automatically
+1. **Board Contract (`board.toml` + `dts/uke.dts`)**:
+   - Keep `dram_base = "0x80000000"` and `dram_size = "0x80000000"` (matching `dts/uke.dts` `memory@80000000`), `owned_memory_size = "0x130000000"` (safe 4.75 GiB fallback), `owned_memory_excluded_ranges = 64`, `owned_memory_outside_ranges = 64`, and `loader_inputs = true`.
+   - Keeping `dram_base`/`dram_size` at the low 2 GiB bank allows `window-outside-memory-adoption` to adopt ~1.2 GiB of low-bank RAM on **both** 8 GB and 12 GB units.
+2. **UEFI (`uefi-uke` 16K unified build)**:
+   - Maps `0xA00000000..0xB00000000` (12 GB upper 4 GiB) in SEC MMU with `NoHob + MEM_RES` (1 GiB L1 blocks, zero extra page tables) so 8 GB units never see or allocate from it.
+   - On 12 GB units, `UkeBootMemoryDxe` detects the upper bank in the live ABL DT `/memory` node and registers the non-reserved 2 MiB-aligned ranges into GCD via `gDS->AddMemorySpace(EfiGcdMemoryTypeSystemMemory, ...)`.
+3. **DarwinBoot (`window auto`)**:
+   - Automatically sizes the high-DRAM window from the live UEFI memory map: ~6 GiB (`0x880000000..0xA00000000`) on 8 GB SKUs, and ~10 GiB (`0x880000000..0xB00000000`) on 12 GB SKUs (with 64 excluded-range slots so the `0x9FFDF0000..0xA00000000` Boot Stamps / PRAM hole does not merge usable memory).
+4. **XNU Runtime Scaling (`max_mem`)**:
+   - `patches/exp-16k/uke-enable-16k-pg.patch`: sets default `vm_compression_limit` at runtime (`163840` = **2.5 GiB** when `max_mem <= 8 GiB`; `262144` = **4.0 GiB** when `max_mem > 8 GiB`; explicit `vm_compression_limit=<pages>` boot-arg still overrides).
+   - `patches/exp-16k/macos-jetsam-swap-policy.patch`: sets `vm.compressor.swap_high_pct` to **60%** on `<= 8 GiB` and **75%** on `> 8 GiB`.
+
+### Mandatory Rules & Notes for 12 GB Users / Agents
+- **NEVER** overwrite `board.toml` with 12 GB fixed-window values (`dram_base = "0x8C0000000"`, `dram_size = "0x240000000"`, `owned_memory_size = "0x180000000"`) or inject `memory-window-high=1` (it breaks `devicetree.py` DTS matching, disables low-bank outside adoption, and `memory-window-high=1` has no code consumer).
+- **CI `ram_sku` input (`auto` / `8g` / `12g`)**: All three options build the **same universal 8G/12G kernel** and run the memory contract check (retained for `UniXNU-Updater` compatibility).
+- **Local `userdata` image note**: 12 GB units may have a different `userdata` GPT `last_lba` (e.g. `0x3b147fa` vs `0x38417fa` on 8 GB / 256 GB). Read the live tablet's `userdata` GPT entry before running `unixnu userdata` locally (kernel-only CI builds are unaffected).
+- **Verification status & 12 GB diagnostic command**: The maintainer only owns an **8 GB** tablet (`7.19 GiB` real-hardware verified); 12 GB auto-detection and runtime scaling are **compile/CI-verified and awaiting 12 GB community hardware feedback**. If you are helping a 12 GB user verify or debug memory, collect:
+  ```sh
+  sysctl hw.memsize vm.pages vm.pages_excluded vm.compressor.swap_high_pct vm.compressor.pages_compressed_limit
+  ioreg -p IODeviceTree -n chosen | grep -E "darwinboot-memory|dram-"
+  ```
+
+---
+
 ## 4. On-Device Userland Installation & Required Patches (MUST Complete After First Boot)
 
 When helping a user bring up macOS 27.3 on `uke`, **flashing `boot.img` + `vendor_boot.img` alone is NOT enough** — guide the user (or run over SSH on the tablet) through these required patches and userland components:

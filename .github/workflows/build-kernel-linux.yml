@@ -104,28 +104,21 @@ jobs:
           git -C UniXNU-sm7675-common checkout -q "$sha"
           git -C UniXNU-sm7675-common log -1 --format='%h %s'
 
-      - name: Apply 12 GB RAM SKU board.toml overlay (ram_sku=12g only)
-        if: env.UKE_RAM_SKU == '12g'
+      - name: Verify universal 8 GB / 12 GB memory contract
         run: |
           python3 - <<'PY'
-          import pathlib, re, tomllib
-          p = pathlib.Path('UniXNU-uke/board.toml')
-          text = p.read_text(encoding='utf-8')
-          for pat, rep in [
-              (r'(?m)^dram_size\s*=\s*"[^"]+"', 'dram_size = "0x240000000"'),
-              (r'(?m)^dram_base\s*=\s*"[^"]+"', 'dram_base = "0x8C0000000"'),
-              (r'(?m)^owned_memory_size\s*=\s*"[^"]+"', 'owned_memory_size = "0x180000000"'),
-          ]:
-              text, n = re.subn(pat, rep, text, count=1)
-              assert n == 1, f'Expected 1 match for {pat}'
-          if '"memory-window-high=1"' not in text:
-              anchor = '  "use_contiguous_hint=0",'
-              assert anchor in text
-              text = text.replace(anchor, '  "memory-window-high=1",\n' + anchor, 1)
-          p.write_text(text, encoding='utf-8')
-          board = tomllib.loads(p.read_text(encoding='utf-8'))
-          assert board['payload']['dram_size'] == '0x240000000'
-          print('12g RAM SKU overlay applied')
+          import pathlib, tomllib
+          board = tomllib.loads(pathlib.Path('UniXNU-uke/board.toml').read_text(encoding='utf-8'))
+          payload = board['payload']
+          adt = payload['adt']
+          joined_len = len(' '.join(payload['kernel_args']))
+          assert payload['dram_base'] == '0x80000000', payload['dram_base']
+          assert payload['dram_size'] == '0x80000000', payload['dram_size']
+          assert adt['owned_memory_excluded_ranges'] >= 64, adt['owned_memory_excluded_ranges']
+          assert joined_len <= 1000, f'kernel_args exceeds 1000-byte cap: {joined_len}'
+          print(f'Universal 8G/12G contract verified: dram_base={payload["dram_base"]}, '
+                f'dram_size={payload["dram_size"]}, excluded_slots={adt["owned_memory_excluded_ranges"]}, '
+                f'kernel_args_bytes={joined_len}')
           PY
 
       - name: Install Linux host dependencies
