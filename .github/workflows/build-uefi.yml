@@ -148,20 +148,17 @@ jobs:
           fd = (uefi / f'Build/ukePkg/{mode}_CLANGPDB/FV/SILICIUM_UEFI.fd').read_bytes()
           payload = gzip.compress(bs + fd, compresslevel=9)
 
-          # Append uke DTB if present in uefi-uke or compile from device dts
+          # Append uke DTB from uefi-uke/Resources/DTBs/uke.dtb
           dtb = b''
           for cand in [
+              uefi / 'Resources/DTBs/uke.dtb',
               uefi / 'Platforms/Xiaomi/ukePkg/DeviceTree/uke.dtb',
-              uefi / 'Image.gz-dtb',
           ]:
-              if cand.is_file() and cand.suffix == '.dtb':
+              if cand.is_file():
                   dtb = cand.read_bytes()
+                  print(f'Appending DTB: {cand} ({len(dtb)} B)')
                   break
-          if not dtb and pathlib.Path('UniXNU-uke/dts/uke.dts').is_file():
-              dtb_out = pathlib.Path('out-uefi/uke.dtb')
-              subprocess.run(['dtc', '-I', 'dts', '-O', 'dtb', '-o', str(dtb_out), 'UniXNU-uke/dts/uke.dts'], check=True)
-              dtb = dtb_out.read_bytes()
-              dtb_out.unlink(missing_ok=True)
+          assert dtb, 'uke.dtb not found in uefi-uke/Resources/DTBs/uke.dtb'
 
           kernel_gz = pathlib.Path('out-uefi/Image.gz-dtb')
           kernel_gz.write_bytes(payload + dtb)
