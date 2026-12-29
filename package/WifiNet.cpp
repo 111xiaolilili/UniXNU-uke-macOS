@@ -747,10 +747,13 @@ int apple80211(bool set, apple80211req &rq, bool kernelBuf = false) {
       if (nw_wifi_bss_get(static_cast<int>(cursor++), &b)) break;
       if (b.age_ms > kScanResultMaxAgeMs) continue;
       fill_result(out.res, b);
-      // macOS 27.3 scan-result record is 0x8e8 bytes with a continuous-clock timestamp at 0x8d0.
+      // macOS 27.3 scan-result record is 0x8e8 bytes with a continuous-clock NANOSECOND timestamp at 0x8d0.
       const bool extended = beacon || rq.req_len >= kBeaconResultSize;
       if (extended) {
-        const uint64_t ts = mach_continuous_time();
+        uint64_t nowNs = 0;
+        absolutetime_to_nanoseconds(mach_continuous_time(), &nowNs);
+        const uint64_t ageNs = static_cast<uint64_t>(b.age_ms) * 1000000ULL;
+        const uint64_t ts = nowNs > ageNs ? nowNs - ageNs : 0ULL;
         memcpy(out.raw + 0x8d0, &ts, sizeof ts);
       }
       if (!beacon && gResultsShown < 24) {
@@ -770,7 +773,10 @@ int apple80211(bool set, apple80211req &rq, bool kernelBuf = false) {
       out.res.snr = st.signal_dbm > -95 && st.signal_dbm < 0 ? st.signal_dbm + 95 : 0;
       const bool extended = rq.req_len >= kBeaconResultSize;
       if (extended) {
-        const uint64_t ts = mach_continuous_time();
+        uint64_t nowNs = 0;
+        absolutetime_to_nanoseconds(mach_continuous_time(), &nowNs);
+        const uint64_t ageNs = static_cast<uint64_t>(b.age_ms) * 1000000ULL;
+        const uint64_t ts = nowNs > ageNs ? nowNs - ageNs : 0ULL;
         memcpy(out.raw + 0x8d0, &ts, sizeof ts);
       }
       const size_t replySize = extended ? kBeaconResultSize : sizeof out.res;
@@ -778,6 +784,10 @@ int apple80211(bool set, apple80211req &rq, bool kernelBuf = false) {
       return copy_out(rq, out.raw, replySize, kernelBuf);
     }
     return ENOENT; }
+  case kChannelsInfo: {
+    const uint32_t hdr[4] = { 1, 0, 0, 0 };
+    return copy_out(rq, hdr, sizeof hdr, kernelBuf);
+  }
   case kDeviceTypeInDhcpAllow: {
     if (rq.req_len == 0 || !rq.req_data) { rq.req_val = 0; return 0; }
     const uint32_t allow = 0;
