@@ -54,29 +54,38 @@
 The repository uses **decoupled CI workflows** so kernel, GPU, and auth/store userland builds never block or waste runner minutes on each other:
 
 ### 3.1 Build 16K XNU Kernel (`build-kernel-linux.yml` / `build-kernel-min.yml`)
-- **Linux Engine (Default, Zero Queue)**: `build-kernel-linux.yml` runs on `ubuntu-latest` using cached `TongHuaQWQ/xnu-linux-toolchain` and uploads **`uke-kernel-min-linux`** (`kernel.macho`, `native.macho`, `kernel.json`, `kernel.macho.sha256`).
-- **macOS Engine (Native Xcode)**: `build-kernel-min.yml` runs on `macos-latest` and uploads **`uke-kernel-min`** with identical artifact layout.
-- **Dispatch via GitHub CLI (`gh`)**:
-  ```sh
-  # Recommended: Ubuntu zero-queue build
-  gh workflow run build-kernel-linux.yml \
-    -f defconfig=uke-macos_defconfig \
-    -f core_repository=TongHuaQWQ/UniXNU \
-    -f core_ref=macos \
-    -f skip_prelink=false \
-    -f ram_sku=auto   # auto (8/12GB universal) | 8g | 12g
+- **Linux Engine (Default, Zero Queue — Hardware-Verified)**:
+  - `build-kernel-linux.yml` runs on `ubuntu-latest` with **LLVM 24** + `TongHuaQWQ/xnu-linux-toolchain` (including the `iig.cpp` `OSMemberFunctionCast` KERNEL PAC re-sign fix) and uploads **`uke-kernel-min-linux`** (`kernel.macho`, `kernel.macho.sha256`, `native/native.macho`, `kernel.json`, `kernel.map.json`, `logs/`).
+  - **Real-hardware verified** (Run `52466596704`, `14e5cfd`): `stubbed={}`, `missing={}`, `ptrauth IOService::_Dispatch mismatches=0`, cold/warm boots straight to macOS 27.3 (`26C5035r`) desktop on `uke` with `hw.pagesize=16384` and Wi-Fi working.
+- **macOS Engine (Native Xcode)**:
+  - `build-kernel-min.yml` runs on `macos-latest` and uploads **`uke-kernel-min`** with the exact same artifact layout.
+- **How to Dispatch (3 Ways)**:
+  1. **On-Device (`UniXNU Updater.app`)**: Select `build-kernel-linux.yml` in Settings → click **Cloud Build** (auto-syncs your Fork and dispatches with `ram_sku=auto`).
+  2. **GitHub Web UI**: Open your Fork → **Actions** → `build-uke-kernel-linux` → **Run workflow** (keep defaults: `defconfig=uke-macos_defconfig`, `skip_prelink=false`, `ram_sku=auto`).
+  3. **GitHub CLI (`gh`)**:
+     ```sh
+     # Recommended: Ubuntu zero-queue build (LLVM 24)
+     gh workflow run build-kernel-linux.yml \
+       -f defconfig=uke-macos_defconfig \
+       -f core_repository=TongHuaQWQ/UniXNU \
+       -f core_ref=macos \
+       -f skip_prelink=false \
+       -f ram_sku=auto   # auto (8/12GB universal) | 8g | 12g
 
-  # Alternative: macOS runner build
-  gh workflow run build-kernel-min.yml \
-    -f defconfig=uke-macos_defconfig \
-    -f core_repository=TongHuaQWQ/UniXNU \
-    -f core_ref=macos \
-    -f skip_prelink=false \
-    -f ram_sku=auto
-  ```
+     # Download artifact after run succeeds
+     gh run download <RUN_ID> -n uke-kernel-min-linux -D ./out-linux-ci
+
+     # Alternative: macOS runner build
+     gh workflow run build-kernel-min.yml \
+       -f defconfig=uke-macos_defconfig \
+       -f core_repository=TongHuaQWQ/UniXNU \
+       -f core_ref=macos \
+       -f skip_prelink=false \
+       -f ram_sku=auto
+     ```
 - **Expected Healthy Output**:
   - `validate` (`ci.yml`) passes in ~30 s (checks YAML/TOML/Python syntax + `scripts/check-16k-contract.py` + applies full XNU patch series cleanly).
-  - `kernel` completes with `unresolved closure references: 0; stubbed functions: 0`, `native.macho` ~30 MiB, `kernel.macho` ~137 MiB.
+  - `kernel-linux` / `kernel` completes with `unresolved closure references: 0; stubbed functions: 0`, `ptrauth IOService::_Dispatch mismatches: 0`, `native.macho` ~30 MiB, `kernel.macho` ~137 MiB.
 
 ### 3.2 Build `NativeAdrenoMetalV2.bundle` (`build-nativemetal-v2.yml`)
 - **What it does**: Independently checks out `NativeMetal` (default from `feeds.toml`: `TongHuaQWQ/NativeMetal@cb282cf`) + pinned Mesa (`manifests/mesa_pin.json`: `85fda3b36405`), installs `llvm ninja bison flex glslang` + Python venv (`meson mako pyyaml packaging setuptools`) + Rust `rust-src`, runs `scripts/build-nativemetal-v2.py` + `scripts/rust-pac-rewrite.py` + ad-hoc `codesign`, and uploads **`uke-nativemetal-v2`** (`NativeAdrenoMetalV2.bundle` + `NativeAdrenoMetalV2.sha256`).
@@ -178,29 +187,40 @@ When helping a user bring up macOS 27.3 on `uke`, **flashing `boot.img` + `vendo
 
 ---
 
-## 5. Workflow B: Local Build (macOS / Linux)
+## 5. Workflow B: Local Build (Linux Cross-Build & macOS) + Repacking `kernel.macho` into `vendor_boot.img`
 
-### 4.1 Directory Layout (Sibling Checkouts)
+### 5.1 Directory Layout (Sibling Checkouts)
 ```text
 ~/unixnu-work/
 ├── UniXNU/                    # git clone -b macos https://github.com/TongHuaQWQ/UniXNU.git
 ├── UniXNU-uke-macOS/          # git clone https://github.com/TongHuaQWQ/UniXNU-uke-macOS.git
 ├── UniXNU-sm7675-common/      # git clone https://github.com/Allenwdk/UniXNU-sm7675-common.git (checkout commit in feeds.toml)
+├── xnu-linux-toolchain/       # Linux host only: git clone -b feat/macos27-arm64e-vtable-and-toolchain-fixes https://github.com/TongHuaQWQ/xnu-linux-toolchain.git
 └── uefi-uke/                  # git clone -b uke https://github.com/TongHuaQWQ/uefi-uke.git
 ```
 
-### 4.2 Local Setup & Kernel Build
-1. **Firmware**: Extract stock `uke` blobs per `proprietary-files.txt` into `UniXNU-uke-macOS/.cache/firmware/` (and copy `uke-gpu/` to `UniXNU/.cache/firmware/uke-gpu`).
-2. **Local config**: `cp UniXNU-uke-macOS/local.toml.example UniXNU-uke-macOS/local.toml` and fill local IPSW / trust cache / `unique-chip-id`.
-3. **Locked Linux driver sources**:
+### 5.2 Local Build on Linux (No Mac Required — Same Pipeline as `build-kernel-linux.yml`)
+1. **Install Host Dependencies & LLVM 24** (Ubuntu / Arch Linux):
+   - Required host tools: `clang-24`, `lld-24`, `llvm-24`, `cmake`, `ninja`, `unifdef`, `mtools`, `device-tree-compiler`, `bison`, `flex`, `python3`, `git`.
+   - **Why LLVM 24**: Older Clang (<= 21) produces 36 `IOService::_Dispatch` arm64e ptrauth mismatches in macOS 27.3; LLVM 24 + the `iig.cpp` `OSMemberFunctionCast` patch produces `0` mismatches.
+2. **Install `xnu-linux-toolchain` Prefix** (one-time, ~5 min):
    ```sh
-   cd UniXNU-uke-macOS
-   python3 drivers/Ath12kWifi/tools/fetch-sources.py
-   python3 drivers/QcomIris/tools/fetch-sources.py
+   export XNU_LINUX_PREFIX="$HOME/.local/xnu-linux"
+   cd ~/unixnu-work/xnu-linux-toolchain
+   ./scripts/install.sh --prefix "$XNU_LINUX_PREFIX"
+   export PATH="$XNU_LINUX_PREFIX/bin:$PATH"
    ```
-4. **Fetch Apple references & build**:
+3. **Prepare Firmware & Locked Linux Driver Sources**:
+   - Extract stock `uke` blobs per `proprietary-files.txt` into `UniXNU-uke-macOS/.cache/firmware/` and copy `uke-gpu/` to `UniXNU/.cache/firmware/uke-gpu`.
+   - Fetch locked driver sources:
+     ```sh
+     cd ~/unixnu-work/UniXNU-uke-macOS
+     python3 drivers/Ath12kWifi/tools/fetch-sources.py
+     python3 drivers/QcomIris/tools/fetch-sources.py
+     ```
+4. **Run the Two-Pass 16K Kernel Build**:
    ```sh
-   cd ../UniXNU
+   cd ~/unixnu-work/UniXNU
    ./unixnu fetch xnu libplatform libdispatch AvailabilityVersions libpthread corecrypto-2023 IOStorageFamily -D ../UniXNU-uke-macOS
    ./unixnu ipsw fetch -D ../UniXNU-uke-macOS
    ./unixnu defconfig bootstrap_defconfig -D ../UniXNU-uke-macOS
@@ -208,8 +228,13 @@ When helping a user bring up macOS 27.3 on `uke`, **flashing `boot.img` + `vendo
    ./unixnu defconfig uke-macos_defconfig -D ../UniXNU-uke-macOS
    ./unixnu tree -D ../UniXNU-uke-macOS
    ./unixnu build kernel -D ../UniXNU-uke-macOS
+   # Output: out/uke/macos-27.3-uke/uke-macos_defconfig/kernel/kernel.macho
    ```
-5. **Build `NativeAdrenoMetalV2.bundle` locally on macOS**:
+
+### 5.3 Local Build on macOS (Xcode + `NativeAdrenoMetalV2.bundle`)
+1. Copy `UniXNU-uke-macOS/local.toml.example` → `local.toml` and fill local IPSW / trust cache / `unique-chip-id`.
+2. Run the same `./unixnu` commands from §5.2 step 3–4 (no `xnu-linux-toolchain` needed on macOS).
+3. **Build `NativeAdrenoMetalV2.bundle` locally on macOS**:
    ```sh
    python3 UniXNU-uke-macOS/scripts/build-nativemetal-v2.py \
      --source /path/to/NativeMetal \
@@ -217,6 +242,91 @@ When helping a user bring up macOS 27.3 on `uke`, **flashing `boot.img` + `vendo
      --mesa-build /tmp/build-mesa \
      --output /tmp/out-nmv2
    ```
+
+### 5.4 How to Merge CI / Local `kernel.macho` into `vendor_boot.img` & Flash
+
+Public CI (`uke-kernel-min-linux` / `uke-kernel-min`) deliberately outputs a clean bare `kernel.macho` (no private `unique-chip-id`, `vroot`, or `scratch-data.img`). Merge it into a flashable `vendor_boot.img` in **either** of two ways:
+
+#### Option 1 — On-Device Wireless In-Place Repack (Recommended, No PC / Fastboot Needed)
+1. Install [`UniXNU Updater.app`](https://github.com/TongHuaQWQ/UniXNU-Updater) (`>= v0.3.5` / `d271baa`) on the tablet.
+2. In Settings, select workflow `build-kernel-linux.yml` (or `build-kernel-min.yml`) and point to your Fork.
+3. Click **Check for Updates → Update** (with Dry-Run off): the updater automatically dumps the active slot's `vendor_boot`, patches `com.apple.kernel` corecrypto FIPS POST `HMAC-SHA256`, LZMA-compresses `kernel.macho` → `EFI/UniXNU/Payloads/kernel.macho.lzma` (preserving your device's `adt`, `vroot`, `gpuaddon`, `scratch-data.img`, and persistent `trust-registry.json` CDHashes), writes the inactive slot, verifies SHA-256 by full readback, and atomically switches A/B slots.
+
+#### Option 2 — Host-Side Repack from an Existing Working `vendor_boot.img` + `fastboot`
+Use any existing working `vendor_boot_base.img` from your tablet (preserves your `adt`, `vroot`, `trustcache`, `gpuaddon`, and `scratch-data.img`), replace only `EFI/UniXNU/Payloads/kernel.macho.lzma` (with FIPS HMAC fixed), and flash to the inactive slot:
+
+```sh
+python3 - <<'PY' /path/to/vendor_boot_base.img /path/to/kernel.macho /path/to/vendor_boot_new.img
+import hmac, lzma, os, shutil, struct, subprocess, sys, tempfile
+
+vb_in, k_in, vb_out = sys.argv[1:4]
+with open(vb_in, "rb") as f:
+    hdr = f.read(4096)
+magic, ver, ps, _, _, vram_sz = struct.unpack_from("<8sIIIII", hdr, 0)
+assert magic == b"VNDRBOOT" and ver == 4 and ps == 4096, "Not a VNDRBOOT v4 image"
+hdr_sz = struct.unpack_from("<I", hdr, 2096)[0]
+ram_off = ((hdr_sz + ps - 1) // ps) * ps
+
+# 1. Recompute com.apple.kernel corecrypto FIPS POST HMAC-SHA256 (__fips_hmacs)
+kdata = bytearray(open(k_in, "rb").read())
+mg, _, _, kind = struct.unpack_from("<4I", kdata, 0)
+khdr = 0
+if mg == 0xfeedfacf and kind == 12:
+    off = 32
+    for _ in range(struct.unpack_from("<I", kdata, 16)[0]):
+        c, l = struct.unpack_from("<II", kdata, off)
+        if c == 0x80000035:  # LC_FILESET_ENTRY
+            no = struct.unpack_from("<I", kdata, off + 24)[0]
+            if kdata[off + no : kdata.index(b"\0", off + no)] == b"com.apple.kernel":
+                khdr = struct.unpack_from("<Q", kdata, off + 16)[0]
+                break
+        off += l
+if khdr:
+    off = khdr + 32
+    code = integ = None
+    for _ in range(struct.unpack_from("<I", kdata, khdr + 16)[0]):
+        c, l = struct.unpack_from("<II", kdata, off)
+        if c == 0x19:  # LC_SEGMENT_64
+            for i in range(struct.unpack_from("<I", kdata, off + 64)[0]):
+                s = off + 72 + i * 80
+                sn, sgn, _, ssz, pos = struct.unpack_from("<16s16sQQI", kdata, s)
+                sn, sgn = sn.rstrip(b"\0"), sgn.rstrip(b"\0")
+                if sn == b"__text" and sgn in (b"__TEXT", b"__TEXT_EXEC") and code is None:
+                    code = (pos, ssz)
+                if sn == b"__fips_hmacs" and ssz == 32:
+                    integ = pos
+        off += l
+    if code and integ:
+        kdata[integ : integ + 32] = hmac.digest(b"\0", kdata[code[0] : code[0] + code[1]], "sha256")
+
+# 2. Compress with LZMA FORMAT_ALONE + explicit 8-byte uncompressed size (DarwinBoot requirement)
+k_lzma = bytearray(lzma.compress(bytes(kdata), format=lzma.FORMAT_ALONE, preset=6))
+k_lzma[5:13] = struct.pack("<Q", len(kdata))
+
+# 3. Replace EFI/UniXNU/Payloads/kernel.macho.lzma inside the 80 MiB FAT32 payload via mtools
+with tempfile.TemporaryDirectory() as td:
+    pimg = os.path.join(td, "payload.img")
+    klz = os.path.join(td, "kernel.macho.lzma")
+    open(klz, "wb").write(k_lzma)
+    with open(vb_in, "rb") as fi, open(pimg, "wb") as fo:
+        fi.seek(ram_off)
+        fo.write(fi.read(vram_sz))
+    subprocess.run(["mdel", "-i", pimg, "::EFI/UniXNU/Payloads/kernel.macho"], check=False)
+    subprocess.run(["mcopy", "-o", "-i", pimg, klz, "::EFI/UniXNU/Payloads/kernel.macho.lzma"], check=True)
+    shutil.copyfile(vb_in, vb_out)
+    with open(vb_out, "r+b") as fo, open(pimg, "rb") as fi:
+        fo.seek(ram_off)
+        fo.write(fi.read(vram_sz))
+print(f"[OK] Repacked {vb_out}")
+PY
+```
+
+Then flash to the **inactive** slot (e.g. slot `b` while keeping your working slot `a` untouched):
+```sh
+fastboot flash vendor_boot_b /path/to/vendor_boot_new.img
+fastboot --set-active=b
+fastboot reboot
+```
 
 ---
 
