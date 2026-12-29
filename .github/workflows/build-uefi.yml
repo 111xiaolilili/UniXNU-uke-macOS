@@ -55,12 +55,19 @@ jobs:
         with:
           path: UniXNU-uke
 
-      - name: Check out UniXNU core (for UniXNUPkg)
+      - name: Check out UniXNU core (for UniXNUPkg & DarwinBootPkg)
         uses: actions/checkout@v4
         with:
           repository: TongHuaQWQ/UniXNU
           ref: macos
           path: UniXNU
+
+      - name: Init DarwinBoot submodule (DarwinBootPkg)
+        working-directory: UniXNU
+        run: |
+          set -euo pipefail
+          git submodule update --init --depth 1 drivers/DarwinBoot
+          ls -la drivers/DarwinBoot/DarwinBootPkg/Driver/DarwinBoot.inf || ls -la drivers/DarwinBoot
 
       - name: Check out uefi-uke with submodules
         uses: actions/checkout@v4
@@ -98,6 +105,7 @@ jobs:
         env:
           CLANGPDB_AARCH64_PREFIX: aarch64-linux-gnu-
           UNIXNU_PACKAGE_DIR: ${{ github.workspace }}/UniXNU/package
+          DARWINBOOT_PACKAGE_DIR: ${{ github.workspace }}/UniXNU/drivers/DarwinBoot
           BUILD_MODE: ${{ inputs.build_mode || 'DEBUG' }}
         run: |
           set -euo pipefail
