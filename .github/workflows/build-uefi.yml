@@ -46,7 +46,7 @@ permissions:
 
 jobs:
   uefi:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 45
 
     steps:
@@ -71,11 +71,11 @@ jobs:
             build-essential clang lld llvm nasm uuid-dev \
             gcc-aarch64-linux-gnu python3-venv python3-pip \
             device-tree-compiler android-sdk-libsparse-utils mkbootimg \
-            gettext mono-devel || \
+            gettext mono-devel ca-certificates-mono nuget || \
           sudo apt-get install -y -qq \
             build-essential clang lld llvm nasm uuid-dev \
             gcc-aarch64-linux-gnu python3-venv python3-pip \
-            device-tree-compiler gettext mono-devel
+            device-tree-compiler gettext mono-devel ca-certificates-mono nuget
           python3 -m venv .venv-edk2
           .venv-edk2/bin/pip install --quiet --upgrade pip
           .venv-edk2/bin/pip install --quiet -r uefi-uke/pip-requirements.txt
