@@ -131,10 +131,23 @@ jobs:
           s2 = s2.replace('arm64e-apple-ios27.0', 'arm64e-apple-macos15.0')
           s2 = s2.replace('arm64e-apple-ios17.0', 'arm64e-apple-macos15.0')
           p_ani.write_text(s2, encoding='utf-8')
-          print('[OK] Adapted build-compat.py & build-anisetted.py for macOS 27.3 (macosx SDK)')
+
+          # 3. Adapt sapd/scripts/build-sapd.py for macOS pure arm64 SDK (Unicorn JIT requires non-PAC arm64)
+          p_sapd = Path('sapd/scripts/build-sapd.py')
+          s3 = p_sapd.read_text(encoding='utf-8')
+          s3 = s3.replace("'iphoneos'", "'macosx'")
+          s3 = s3.replace('arm64-apple-ios17.0', 'arm64-apple-macos15.0')
+          p_sapd.write_text(s3, encoding='utf-8')
+          print('[OK] Adapted build-compat.py, build-anisetted.py & build-sapd.py for macOS 27.3 (macosx SDK)')
           PY
 
-      - name: Build libunixnu_apple_auth_store.dylib & unixnu-anisetted
+      - name: Restore Unicorn static archive cache (for unixnu-sapd)
+        uses: actions/cache@v4
+        with:
+          path: AppleAuthStore/.cache/unicorn-sapd
+          key: unicorn-v2.1.1-${{ env.TARGET_PLATFORM }}-arm64-v1
+
+      - name: Build libunixnu_apple_auth_store.dylib, unixnu-anisetted & unixnu-sapd
         working-directory: AppleAuthStore
         run: |
           set -euo pipefail
@@ -145,15 +158,19 @@ jobs:
             python3 scripts/build-compat.py --output build/compat --pagesize "$TARGET_PAGESIZE"
             python3 scripts/build-anisetted.py --output build/bin/unixnu-anisetted --pagesize "$TARGET_PAGESIZE" --sign
           fi
+          python3 sapd/scripts/build-sapd.py --cache-dir .cache/unicorn-sapd --output build/bin/unixnu-sapd --pagesize "$TARGET_PAGESIZE" --sign
 
       - name: Stage artifact & generate manifest.json (SHA-256 + 16K CDHash)
         env:
           SRC_REPO: ${{ inputs.auth_store_repo || 'UniXNU/AppleAuthStore' }}
         run: |
           set -euo pipefail
-          mkdir -p out-auth-store/lib out-auth-store/bin out-auth-store/patches/xnu
+          mkdir -p out-auth-store/lib out-auth-store/bin out-auth-store/scripts out-auth-store/patches/xnu
           cp -f AppleAuthStore/build/compat/lib/libunixnu_apple_auth_store.dylib out-auth-store/lib/
           cp -f AppleAuthStore/build/bin/unixnu-anisetted out-auth-store/bin/
+          cp -f AppleAuthStore/build/bin/unixnu-sapd out-auth-store/bin/
+          cp -f AppleAuthStore/sapd/scripts/fetch-fp-engines.py out-auth-store/scripts/
+          cp -f AppleAuthStore/sapd/scripts/extract-fp-engines.py out-auth-store/scripts/
           cp -R AppleAuthStore/patches/xnu/. out-auth-store/patches/xnu/
           SHA=$(git -C AppleAuthStore rev-parse HEAD)
           python3 - "$SHA" "$TARGET_PAGESIZE" "$SRC_REPO" "$TARGET_PLATFORM" <<'PY'
@@ -187,6 +204,7 @@ jobs:
           items = [
               info('lib/libunixnu_apple_auth_store.dylib', dylib_dst),
               info('bin/unixnu-anisetted', '/usr/local/bin/unixnu-anisetted'),
+              info('bin/unixnu-sapd', '/usr/local/bin/unixnu-sapd'),
           ]
           manifest = {
               'component': 'apple-auth-store',
