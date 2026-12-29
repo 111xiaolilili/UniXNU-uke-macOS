@@ -71,11 +71,16 @@ jobs:
             build-essential clang lld llvm nasm uuid-dev \
             gcc-aarch64-linux-gnu python3-venv python3-pip \
             device-tree-compiler android-sdk-libsparse-utils mkbootimg \
-            gettext mono-devel ca-certificates-mono nuget || \
+            gettext mono-devel ca-certificates-mono || \
           sudo apt-get install -y -qq \
             build-essential clang lld llvm nasm uuid-dev \
             gcc-aarch64-linux-gnu python3-venv python3-pip \
-            device-tree-compiler gettext mono-devel ca-certificates-mono nuget
+            device-tree-compiler gettext mono-devel ca-certificates-mono
+          # Install official nuget.exe wrapper for edk2-pytool stuart_update (Ubuntu 24.04 dropped apt nuget)
+          sudo curl -fsSL https://dist.nuget.org/win-x86-commandline/latest/nuget.exe -o /usr/local/lib/nuget.exe
+          printf '#!/bin/sh\nexec mono /usr/local/lib/nuget.exe "$@"\n' | sudo tee /usr/local/bin/nuget >/dev/null
+          sudo chmod +x /usr/local/bin/nuget
+          nuget help | head -n 3 || true
           python3 -m venv .venv-edk2
           .venv-edk2/bin/pip install --quiet --upgrade pip
           .venv-edk2/bin/pip install --quiet -r uefi-uke/pip-requirements.txt
