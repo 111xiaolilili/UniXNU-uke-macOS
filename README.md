@@ -11,6 +11,13 @@
 > [!IMPORTANT]
 > **No Proprietary Assets Distributed:** This repository contains **only** board configuration, device trees, open-source drivers/probes, build scripts, and patches. Apple IPSW / KDK / trust cache / Data seed and Qualcomm signed firmware binaries (`gen71100`, modem, ADSP, WCN6750, sensors) must be supplied locally from your own device/Apple downloads and are never committed to any repository.
 
+### Daily-Driver Feature Highlights
+- **Official Xiaomi Magnetic Keyboard & Native Multitouch Trackpad**: Full support for the stock Xiaomi Pad 7 Pogo keyboard cover (`WN8030` + CN QTEE `devauth` zero-disconnect, keyboard backlight, magnetic lid sleep/wake) and 120 Hz native `AppleMultitouchDriver` trackpad (multi-finger gestures, inertia scrolling, pinch-to-zoom)
+- **True Tone, Night Shift & Auto-Brightness**: Native macOS `CoreBrightness` integration with dual-half hardware PCC 4.0 **True Tone** & Night Shift, **boot-independent Auto-Brightness** (works with or without the keyboard cover), and 800-nit linear backlight
+- **144 Hz Display & 4-Way Auto-Rotation**: SM7675 DPU 9.x 3-layer hardware composition + hardware cursor + `DMA2+DMA3` MPO direct scanout + real hardware VSync + QSEED4 scaling + accelerometer-driven 4-way auto-rotation
+- **Complete Media & Connectivity**: Built-in quad speakers (4×FS19xx), built-in mic (WCD939x), SM7675 Iris 3.0 4K HW video decode (H.264/HEVC), WCN6750 Wi-Fi & Bluetooth audio, USB OTG, fast charging & deep sleep
+- **Native 16 KiB Performance & Zero-Queue Cloud Builds**: Geekbench 6 CPU `1,302 / 3,925`, Metal `10,561`, UFS 4.0 `3.22 GB/s`; **~8-minute pure Linux** GitHub Actions CI builds + wireless OTA via [`UniXNU-Updater`](https://github.com/TongHuaQWQ/UniXNU-Updater)
+
 ---
 
 ## 1. Hardware-Verified Status (2026-12-29 · Native 16 KiB `exp16k-r82t` & Linux CI Run `52504140963`)

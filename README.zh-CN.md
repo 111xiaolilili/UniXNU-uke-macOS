@@ -11,6 +11,13 @@
 > [!IMPORTANT]
 > **不分发任何私有二进制资产**：本仓库仅包含开源板级配置、设备树、驱动/探针代码、构建脚本与补丁。Apple IPSW / KDK / trust cache / Data seed 以及高通签名固件（`gen71100`、modem、ADSP、WCN6750、蓝牙、传感器配置）必须由用户自行从设备或官方渠道本地提取，绝不提交至仓库。
 
+### 日常可用核心功能一览
+- **小米原生磁吸键盘 & 原生多点触控板**：支持小米 Pad 7 原厂磁吸键盘套（`WN8030` + 国行 QTEE `devauth` 零断连、键盘背光调节、合盖休眠/开盖唤醒）与 120 Hz 原生 `AppleMultitouchDriver` 触控板（三指手势、双指惯性滚动、捏合缩放、按压拖拽）
+- **原彩显示、夜览与自动亮度**：原生接入 macOS `CoreBrightness`，支持双半屏硬件 PCC 4.0 **原彩显示（True Tone）** / 夜览、**独立开机自动调节亮度**（不插键盘也可用）与 800-nit 线性背光
+- **144 Hz 高刷显示 & 四向自动旋转**：SM7675 DPU 9.x 3 层硬件叠加 + 硬件光标 + `DMA2+DMA3` MPO 直扫 + 真硬件 VSync + QSEED4 硬件缩放 + 重力传感器四向自动旋转
+- **完整多媒体与连接**：4×FS19xx 内建四扬声器、WCD939x 内建麦克风、SM7675 Iris 3.0 4K 视频硬解（H.264/HEVC）、WCN6750 Wi-Fi & 蓝牙音频、USB OTG、快充与深度休眠
+- **原生 16 KiB 高性能 + 免排队云编译**：Geekbench 6 CPU `1,302 / 3,925`、Metal `10,561`、UFS 4.0 `3.22 GB/s`；支持 GitHub Actions **纯 Linux 8 分钟零排队**自动出包与 [`UniXNU-Updater`](https://github.com/TongHuaQWQ/UniXNU-Updater) 无线 OTA 更新
+
 ---
 
 ## 1. 硬件实证状态（2026-12-29 · 原生 16 KiB `exp16k-r82t` & Linux CI Run `52504140963`）
