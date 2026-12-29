@@ -126,9 +126,22 @@ jobs:
           set -x
           sudo apt-get update -qq
           sudo apt-get install -y -qq --no-install-recommends \
-            clang lld llvm llvm-dev libclang-dev cmake ninja-build make flex bison autoconf automake libtool \
+            ca-certificates curl gnupg lsb-release software-properties-common \
+            cmake ninja-build make flex bison autoconf automake libtool \
             pkg-config libblocksruntime-dev uuid-dev libssl-dev libxml2-dev \
             mtools device-tree-compiler unifdef tcsh python3-yaml zlib1g-dev libbz2-dev
+          # Ubuntu 24.04 default clang-18 miscompiles arm64e C++ member-function-pointer
+          # ptrauth calls (e.g. IOService::_Dispatch signs with one discriminator and
+          # authenticates with another -> instant FPAC trap on hardware). Install LLVM 21.
+          curl -fsSL https://apt.llvm.org/llvm-snapshot.gpg.key | sudo gpg --dearmor -o /usr/share/keyrings/llvm-archive-keyring.gpg
+          echo "deb [signed-by=/usr/share/keyrings/llvm-archive-keyring.gpg] http://apt.llvm.org/noble/ llvm-toolchain-noble-21 main" | sudo tee /etc/apt/sources.list.d/llvm-21.list
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends \
+            clang-21 lld-21 llvm-21 llvm-21-dev libclang-21-dev
+          for tool in clang clang++ ld.lld llvm-ar llvm-nm llvm-objcopy llvm-objdump llvm-strip llvm-config; do
+            sudo ln -sf "/usr/bin/${tool}-21" "/usr/local/bin/${tool}"
+          done
+          export PATH="/usr/local/bin:$PATH"
           clang --version
           ld.lld --version
           # Ubuntu 24.04 ships no libdispatch-dev apt package; build swift-corelibs-libdispatch into /usr/local
@@ -155,7 +168,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: /home/runner/.local/xnu-linux
-          key: xnu-linux-tc-v3-${{ runner.os }}-${{ hashFiles('xnu-linux-toolchain/bootstrap.sh', 'xnu-linux-toolchain/toolchain/**', 'UniXNU/scripts/linux/setup-toolchain.py', 'UniXNU/scripts/linux/iig-port-darwin-target.patch') }}
+          key: xnu-linux-tc-v4-llvm21-${{ runner.os }}-${{ hashFiles('xnu-linux-toolchain/bootstrap.sh', 'xnu-linux-toolchain/toolchain/**', 'UniXNU/scripts/linux/setup-toolchain.py', 'UniXNU/scripts/linux/iig-port-darwin-target.patch') }}
 
       - name: Bootstrap xnu-linux-toolchain (cache miss only)
         if: steps.tc-cache.outputs.cache-hit != 'true'
@@ -299,6 +312,7 @@ jobs:
           export XNU_NATIVE_CS_HASH_CACHE=0
           export XNU_QCOM_USB_DEBUG=0
           export XNU_BOOT_PROGRESS=0
+          export XNU_UBSAN_MINIMAL_RUNTIME=DEBUG
           export CCC_OVERRIDE_OPTIONS="# +-Wno-error=missing-designated-field-initializers +-Wno-error=unused-but-set-global +-Wno-shadow-header +-Wno-unknown-warning-option"
 
           (cd UniXNU && ./unixnu defconfig ${{ env.UKE_DEFCONFIG }} -D ../UniXNU-uke && ./unixnu tree -D ../UniXNU-uke)
@@ -384,6 +398,38 @@ jobs:
 
           # Final 16K XNU link
           (cd "$TREE" && bash scripts/build-xnu-4k-baseline.sh)
+
+          # Verify arm64e ptrauth discriminator consistency in IOService::_Dispatch
+          # (catches the LLVM 18 member-function-pointer PAC mismatch bug before prelink)
+          python3 - "$TREE/build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837/mach.development.bcm2837.unstripped.noctf" <<'PY'
+          import re, subprocess, sys
+          macho = sys.argv[1]
+          out = subprocess.check_output(['llvm-objdump', '-d', '--disassemble-symbols=__ZN9IOService9_DispatchEPS_5IORPC', macho], text=True)
+          lines = out.splitlines()
+          mismatches = []
+          for i, l in enumerate(lines):
+              if '\tpacia\tx16, x17' in l:
+                  d1 = None
+                  for b in range(max(0, i-3), i):
+                      m = re.search(r'mov\tx17, #(0x[0-9a-f]+)', lines[b])
+                      if m:
+                          d1 = m.group(1)
+                  for f in range(i+1, min(len(lines), i+8)):
+                      if 'pacia' in lines[f] or 'autia' in lines[f]:
+                          break
+                      if '\tblraa\t' in lines[f]:
+                          d2 = None
+                          for b in range(i+1, f):
+                              m = re.search(r'mov\tx17, #(0x[0-9a-f]+)', lines[b])
+                              if m:
+                                  d2 = m.group(1)
+                          if d1 and d2 and d1 != d2:
+                              mismatches.append((lines[f].split(':')[0].strip(), d1, d2))
+                          break
+          if mismatches:
+              raise SystemExit(f'FATAL: {len(mismatches)} arm64e ptrauth discriminator mismatches in IOService::_Dispatch (sample: {mismatches[:5]})')
+          print('ptrauth gate PASS: 0 discriminator mismatches in IOService::_Dispatch')
+          PY
           NATIVE="$OBJ_DIR/mach.development.bcm2837.unstripped.noctf"
           test -f "$NATIVE"
           python3 "$PWD/UniXNU-uke/scripts/check-16k-contract.py" --repo "$PWD/UniXNU-uke" --macho "$NATIVE"
