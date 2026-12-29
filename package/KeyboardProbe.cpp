@@ -1042,7 +1042,7 @@ void serve() {
         KeyboardAuthIO auth;
         kb->authentication.step(auth);
         keyboardDiagnostic();
-        startAlsHidServiceOnce();
+        if (nowMs() >= 4000) startAlsHidServiceOnce();
         if (kb->hidRetry && nowMs() >= kb->hidRetry) publishCover();
         const uint64_t next = kb->service.deadline(nowMs(), io.irqs());
         uint64_t due = next < kb->hallPoll ? next : kb->hallPoll;
@@ -1060,7 +1060,6 @@ void serve() {
 
 void keyboardThread(void *, wait_result_t) {
     thread_set_thread_name(current_thread(), "keyboard");
-    startAlsHidServiceOnce();
     Keyboard *kb = gKb;
     stage(1);
     if (!setupPins()) return;

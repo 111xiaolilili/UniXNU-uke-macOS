@@ -449,8 +449,8 @@ def main() -> None:
     ap.add_argument(
         "--rom",
         choices=sorted(ROM_PRESETS),
-        default="global",
-        help="Xiaomi Pad 7 Recovery ROM preset (default: global)",
+        default="cn",
+        help="Xiaomi Pad 7 Recovery ROM preset (default: cn)",
     )
     ap.add_argument("--url", default="", help="Override Xiaomi CDN Recovery ROM .zip URL")
     ap.add_argument(
