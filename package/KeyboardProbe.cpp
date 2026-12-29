@@ -626,6 +626,7 @@ bool applyInputState() {
 void startAlsHidServiceOnce() {
     static bool sAlsHidStarted = false;
     if (sAlsHidStarted) return;
+    if (!registerClass()) return;
     IOService *ares = IOService::getResourceService();
     if (!ares) return;
     sAlsHidStarted = true;

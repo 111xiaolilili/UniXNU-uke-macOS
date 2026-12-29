@@ -33,6 +33,11 @@ on:
         options:
           - 'false'
           - 'true'
+      include_apple_auth_store:
+        description: 'Also build AppleAuthStore on macOS runner (off by default so Linux runs complete fast for UniXNU-Updater)'
+        required: false
+        default: false
+        type: boolean
       ram_sku:
         description: 'Target RAM SKU (auto = 8/12 GB universal; 8g = 8 GB; 12g = 12 GB 6 GiB window)'
         required: true
@@ -493,6 +498,7 @@ jobs:
           retention-days: 14
 
   apple-auth-store:
+    if: ${{ inputs.include_apple_auth_store == true }}
     uses: ./.github/workflows/build-apple-auth-store.yml
     with:
       pagesize: '16384'
