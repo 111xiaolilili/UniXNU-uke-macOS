@@ -55,6 +55,13 @@ jobs:
         with:
           path: UniXNU-uke
 
+      - name: Check out UniXNU core (for UniXNUPkg)
+        uses: actions/checkout@v4
+        with:
+          repository: TongHuaQWQ/UniXNU
+          ref: macos
+          path: UniXNU
+
       - name: Check out uefi-uke with submodules
         uses: actions/checkout@v4
         with:
@@ -90,6 +97,7 @@ jobs:
         working-directory: uefi-uke
         env:
           CLANGPDB_AARCH64_PREFIX: aarch64-linux-gnu-
+          UNIXNU_PACKAGE_DIR: ${{ github.workspace }}/UniXNU/package
           BUILD_MODE: ${{ inputs.build_mode || 'DEBUG' }}
         run: |
           set -euo pipefail
