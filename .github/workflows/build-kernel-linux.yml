@@ -140,6 +140,7 @@ jobs:
             clang-21 lld-21 llvm-21 llvm-21-dev libclang-21-dev
           for tool in clang clang++ ld.lld llvm-ar llvm-nm llvm-objcopy llvm-objdump llvm-strip llvm-config; do
             sudo ln -sf "/usr/bin/${tool}-21" "/usr/local/bin/${tool}"
+            sudo ln -sf "/usr/bin/${tool}-21" "/usr/bin/${tool}"
           done
           export PATH="/usr/local/bin:$PATH"
           clang --version
