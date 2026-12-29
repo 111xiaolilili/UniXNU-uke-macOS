@@ -39,6 +39,11 @@ on:
           - uke-macos_defconfig
           - uke-userland_defconfig
           - uke-full_defconfig
+      include_apple_auth_store:
+        description: 'Also build AppleAuthStore (off by default so kernel runs finish faster for UniXNU-Updater)'
+        required: false
+        default: false
+        type: boolean
       core_repository:
         description: 'Core UniXNU repository (owner/name)'
         required: true
@@ -696,6 +701,7 @@ jobs:
           retention-days: 14
 
   apple-auth-store:
+    if: ${{ inputs.include_apple_auth_store == true }}
     uses: ./.github/workflows/build-apple-auth-store.yml
     with:
       pagesize: '16384'
