@@ -19,10 +19,7 @@ enabled rule's exact code-signing identity.
 diff --git a/bsd/kern/kern_exec.c b/bsd/kern/kern_exec.c
 --- a/bsd/kern/kern_exec.c
 +++ b/bsd/kern/kern_exec.c
-@@ -7069,6 +7069,174 @@
- 	}
- #endif
- 
+@@ -7072,3 +7072,171 @@
 +#if XNU_TARGET_OS_OSX
 +	/*
 +	 * Controlled compatibility dylib injection for signed Apple platform binaries
