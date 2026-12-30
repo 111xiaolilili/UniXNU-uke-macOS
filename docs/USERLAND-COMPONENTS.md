@@ -1,0 +1,109 @@
+# On-Device Userland Components (体检与修复)
+
+刷入 `boot.img` + `vendor_boot.img` 不会自动安装全部用户态组件。本仓库用
+[`userland-components.json`](../userland-components.json) 记录每个组件应安装的文件、
+launchd 服务、源码/构建位置与修复命令，并提供体检脚本让使用者（或其 AI Agent）
+直接知道“缺了什么、怎么补”。
+
+## 一眼体检
+
+```sh
+# 在平板上（建议 root）：
+python3 scripts/check-userland-components.py
+# 缺 required/recommended 时退出码非零，适合 CI/AI 判断：
+python3 scripts/check-userland-components.py --strict
+# 机器可读（给 AI Agent 解析）：
+python3 scripts/check-userland-components.py --json
+# 只看某个组件：
+python3 scripts/check-userland-components.py --component rotation
+```
+
+输出示例：
+
+```text
+[OK     ] rotation           (recommended) 四向自动旋转 (uke-rotationsync)
+[MISSING] dynamic-island     (recommended) 灵动岛 (26C5035r Dynamic Island)
+   缺失文件: /private/var/ngpu/npu/bin/uke-island-setup, ...
+   修复: install -d /private/var/ngpu/npu/bin
+         clang -O2 ...
+```
+
+脚本同时检查文件与 `launchctl print system/<label>`；缺失组件的 `修复` 字段直接
+给出可执行命令（`--verbose` 会显示 optional 组件的修复命令）。
+
+## 组件表
+
+| id | 级别 | 说明 | 源码/产物位置 |
+|---|---|---|---|
+| `rotation` | recommended | 四向自动旋转 `uke-rotationsync` + LaunchDaemon | `tools/rotationsync/` |
+| `sep-sync` | required | `MinimalAppleSEP` 密码同步 `uke-sep-tool` + `com.uke.sep-sync.plist`（`acm=3 sep=3` 必需） | `tools/sep/` |
+| `gunyah` | optional | Gunyah EL2 Linux 运行器 `uke-vmm` + `uke-linux` | `tools/gunyah/` |
+| `dynamic-island` | recommended | 26C5035r 灵动岛（`uke-island-setup` + `uke-bind-mount`） | `tools/dynamic-island/` |
+| `npu-ane` | optional | Hexagon NPU / ANE 用户态套件（`x1e-aned`/`x1e-npud` 等） | `tools/npu/`（源码 pin 在 `sqlsec/Snapdragon-Hackintosh`，见其 README；**内核 CDSP/ANEDriver 支持尚未进入本公共仓**） |
+| `apple-auth-store` | recommended | Apple ID / App Store / iCloud 三件套 + FairPlay 引擎 | `build-apple-auth-store.yml` → `uke-apple-auth-store`（推荐用 `UniXNU Updater` 安装） |
+| `turnip-vulkan` | optional | TurnipDarwinWSI / Vulkan ICD | 外部仓库 `TongHuaQWQ/TurnipDarwinWSI` |
+| `gunyah-extra` | optional | `uke-docker` / `gunyah-vfkit` / `gunyah-gui` / `gunyah-vkd` | 源码暂不在本仓库 |
+| `sep-enroll` | optional | `uke-sep-enroll` | 源码暂不在本仓库 |
+
+## 旋转（rotation）
+
+```sh
+sudo bash tools/rotationsync/install.sh
+/usr/local/bin/uke-rotationsync --status
+```
+
+`install.sh` 会用 `--pagesize 16384` 签名、安装 `/Library/LaunchDaemons/com.uke.rotationsync.plist`
+并 kickstart。
+
+## 灵动岛（dynamic-island）
+
+```sh
+install -d /private/var/ngpu/npu/bin
+clang -O2 -Wall -Wextra tools/dynamic-island/uke_island_setup.c \
+  -o /private/var/ngpu/npu/bin/uke-island-setup
+codesign --force --sign - --timestamp=none --pagesize 16384 \
+  /private/var/ngpu/npu/bin/uke-island-setup
+clang -O2 -Wall -Wextra -arch arm64 tools/dynamic-island/uke_bind_mount.c \
+  -o /private/var/ngpu/npu/bin/uke-bind-mount
+codesign --force --sign - --timestamp=none \
+  --entitlements tools/dynamic-island/uke-bind-mount.entitlements \
+  /private/var/ngpu/npu/bin/uke-bind-mount
+sudo install -m 644 -o root -g wheel tools/dynamic-island/org.unixnu.dynamic-island.plist \
+  /Library/LaunchDaemons/org.unixnu.dynamic-island.plist
+sudo launchctl bootout system/org.unixnu.dynamic-island 2>/dev/null || true
+sudo launchctl bootstrap system /Library/LaunchDaemons/org.unixnu.dynamic-island.plist
+sudo /private/var/ngpu/npu/bin/uke-island-setup
+```
+
+要求：内核含 bindfs 支持（见 `patches/xnu/series` 中的
+`uke-macos27-userland.patch`）、精确的 26C5035r `MenuBarAgent`（15,876,048 B）。
+详见 `tools/dynamic-island/README.md`。关闭方式：`touch /private/var/db/uke-dynamic-island-disabled`
+后 `killall -9 MenuBarAgent`。
+
+## NPU / ANE（npu-ane）
+
+```sh
+sh tools/npu/fetch-x1e-sources.sh /private/var/ngpu/npu-src
+# 按 tools/npu/README.md 构建 libcdsprpc.dylib / x1e-npud / x1e-aned /
+# x1e-ane-stat / x1e-npu-bench / libX1EAneBridge.dylib / libx1e_npu_skel.so
+```
+
+注意：该套件还依赖 SM7675 CDSP/`X1ECdsp`/`ANEDriver` 内核支持，**目前不在公共
+设备仓内**；公共构建上它会被体检标为 `MISSING`，等内核驱动上游后再补齐。
+另需 `proprietary-files.txt` 中的 `fastrpc_shell_unsigned_3`（绝不入库）。
+
+## AppleAuthStore
+
+推荐在 `UniXNU Updater.app` 中一键安装/更新：先触发 `build-apple-auth-store.yml`
+（`platform=macos`, `pagesize=16384`），等构建成功后再次「检查更新」并安装三件套。
+安装器会自动补齐 FairPlay 引擎、`auth_native_mode.txt=fast`、`cdpd_guard.txt=0`
+与 `/System/Volumes/Data/Library/Apple` 实目录修复，不需要手工步骤。
+
+## 新增用户态组件时
+
+1. 把源码/构建脚本放到 `tools/<name>/`（或 external 仓库）；
+2. 在 `userland-components.json` 增加条目（`files`、`services`、`tier`、`repair`、`verify`）；
+3. 若 `UniXNU Updater` 也要能安装该路径，同步把目标路径加入
+   `work/push/UniXNU-Updater/src/UniXNUUpdater.m` 的精确白名单 `isAllowedUserlandInstallPath`；
+4. 通过签名的 `ota-changelog.json` `userland_updates`（`.sig` 重新生成）下发更新；
+5. 真机跑一遍 `--strict` 体检，把结果写进交接记录。

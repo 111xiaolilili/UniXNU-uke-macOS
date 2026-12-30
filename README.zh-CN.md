@@ -207,6 +207,22 @@ sudo codesign -s - -f /usr/local/bin/uke-vmm
 /usr/local/bin/uke-vmm info && /usr/local/bin/uke-vmm selftest
 ```
 
+### 3.3.1 用户态组件体检（AI Agent 必做）
+
+刷入 `boot.img` / `vendor_boot.img` 不会自动安装旋转、灵动岛、NPU/ANE、
+AppleAuthStore 等用户态组件。仓库提供机器可读清单 `userland-components.json`
+与体检脚本：
+
+```sh
+python3 scripts/check-userland-components.py            # 人读输出
+python3 scripts/check-userland-components.py --strict   # 缺 required/recommended 返回非零
+python3 scripts/check-userland-components.py --json     # 给 AI Agent 解析
+```
+
+每个组件都记录安装文件、launchd 服务、源码/构建位置与 `修复` 命令；
+`MISSING` 时按输出的 `修复` 执行，直到 `--strict` 返回 0。完整说明见
+[docs/USERLAND-COMPONENTS.md](docs/USERLAND-COMPONENTS.md)。
+
 ### 3.4 常用内核实时遥测与充电上限控制（`sysctl`）
 
 ```sh

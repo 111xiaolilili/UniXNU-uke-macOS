@@ -209,6 +209,7 @@ Use this checklist when guiding a user through a **brand-new installation** from
    - On the **very first boot** to initialize the `SHNGDATA` APFS Data store at the tail of `userdata`, include `data-reset=1` in boot-args once, let macOS boot to Setup Assistant / desktop, then remove `data-reset=1` on subsequent boots so user data persists.
 4. **Post-First-Boot One-Stop Setup**:
    - Complete §4.1 (`SecureToken` fix + `uke-sep-tool` + `com.uke.sep-sync.plist`) and §4.2 (`uke-rotationsync` + `/Applications/UniXNU Updater.app`).
+   - Run `python3 scripts/check-userland-components.py --strict` and install every MISSING `required`/`recommended` component (dynamic island, NPU/ANE, AppleAuthStore, etc. — see §4.4 and `docs/USERLAND-COMPONENTS.md`).
    - Open **`UniXNU Updater.app`** → install **Apple ID / App Store / iCloud 套件** (`AppleAuthStore` three-piece stack + automatic FairPlay engine fetch + `auth_native_mode.txt=fast` + `cdpd_guard.txt=0` + writable `/System/Volumes/Data/Library/Apple` fix).
    - From this point on, **all future kernel, UEFI, GPU, and userland updates run wirelessly on-device via `UniXNU Updater.app`** with A/B slot protection (no PC / fastboot required).
 
@@ -255,6 +256,12 @@ When helping a user bring up macOS 27.3 on `uke`, **flashing `boot.img` + `vendo
 3. **On-Device OTA Updater (`TongHuaQWQ/UniXNU-Updater`)**:
    - Install `/Applications/UniXNU Updater.app` from `TongHuaQWQ/UniXNU-Updater` releases.
    - Supports Linux/macOS dual-engine CI dispatch, in-place `vendor_boot` kernel & `NativeAdrenoMetalV2` updates, and persistent CDHash tracking via `/Library/Application Support/UniXNUUpdater/trust-registry.json` (prevents losing GPU or auth CDHashes across kernel updates).
+4. **Dynamic Island (`uke-island-setup` + `uke-bind-mount`)**:
+   - On-demand 26C5035r Dynamic Island (patches the installed `MenuBarAgent.app` copy in place, no Apple binary shipped). Source/plists: `tools/dynamic-island/`; exact commands: `docs/USERLAND-COMPONENTS.md` §灵动岛.
+   - Requires kernel bindfs support (already in `patches/xnu/series`) and the exact 26C5035r `MenuBarAgent` (15,876,048 B). Disable with `touch /private/var/db/uke-dynamic-island-disabled`.
+5. **Hexagon NPU / ANE (`x1e-aned`, `x1e-npud`, ...)**:
+   - Userland sources are pinned to `sqlsec/Snapdragon-Hackintosh` @ `c0d3d98` (`tools/npu/fetch-x1e-sources.sh` + `tools/npu/README.md`).
+   - **The kernel `X1ECdsp` / `ANEDriver` / `H11ANEIn` support is not yet in this public repository.** The health checker reports the userland paths as MISSING on public builds; do not claim NPU/ANE works until the kernel driver is upstreamed.
 
 ### 4.3 Optional: Installing `UniXNU/AppleAuthStore` (Apple ID / iCloud / App Store / Xcode)
 - **Recommended (One-Click via `UniXNU Updater.app`)**:
@@ -263,6 +270,30 @@ When helping a user bring up macOS 27.3 on `uke`, **flashing `boot.img` + `vendo
 - **Manual Notes**:
   - Kernel injection patches (`apple-auth-store-inject.patch` + `csops-entitlements-teamid.patch`) are already included in `patches/xnu/series` and activate automatically only when `/Library/Application Support/UniXNU/AppleAuthStore/libunixnu_apple_auth_store.dylib` exists.
   - Remove any legacy `libuke_appleid.dylib` or `redwood_anisetted` (`com.uke.anisetted`) before installing `AppleAuthStore` (mutually exclusive). See the bottom section **§4 Required macOS 27.3 Userland Configuration** for exact paths and diagnostics.
+
+### 4.4 Userland Component Health Check (MANDATORY for AI agents)
+
+Flashing `boot.img` + `vendor_boot.img` does **not** install the userland components.
+The machine-readable registry is [`userland-components.json`](userland-components.json)
+(rotation, SEP sync, Gunyah, dynamic island, NPU/ANE, AppleAuthStore, Turnip/Vulkan).
+
+```sh
+python3 scripts/check-userland-components.py             # human-readable
+python3 scripts/check-userland-components.py --strict     # non-zero if required/recommended missing
+python3 scripts/check-userland-components.py --json       # for agents
+```
+
+Rules for AI agents:
+1. After first boot, after every kernel/OTA update, and whenever the user reports a
+   missing feature (rotation, dynamic island, container, App Store), run the checker.
+2. For every `MISSING`/`PARTIAL` component with tier `required` or `recommended`, run
+   its `repair` command(s) from the output (or read `repair` in the JSON) and then run
+   the component's `verify` command.
+3. Components with `source_status: "not_in_repo"`/`"external"` cannot be built from this
+   repo alone — follow their `notes` (e.g. `TongHuaQWQ/TurnipDarwinWSI`, or the
+   maintainer's OTA release) instead of inventing binaries.
+4. Re-run `--strict` until it exits 0. Report any remaining blocker with its exact
+   missing paths and prerequisites.
 
 ---
 
@@ -450,6 +481,7 @@ fastboot reboot
 
 ### 3. Adding New Companion Apps or Userland Components
 - Register new companion apps (`kind: "app_zip"`, installed to `/Applications/<Name>.app`) or userland components in `ota-catalog.json` under `components` and re-sign `ota-catalog.json.sig`. `UniXNU Updater.app` dynamically verifies and installs `app_zip` packages with SHA-256 + Ed25519 + `codesign` checks without requiring a new Updater release.
+- For local detection/repair (flashing does not install userland), add the component to `userland-components.json` (files, launchd labels, tier, source, repair, verify) so `python3 scripts/check-userland-components.py` reports it. See §4.4 and `docs/USERLAND-COMPONENTS.md`.
 - All userland binaries requiring AMFI TrustCache whitelisting must register their 16K CDHashes in `/Library/Application Support/UniXNUUpdater/trust-registry.json` (keyed by component name) so kernel, GPU, and `AppleAuthStore` updates never drop each other's signatures when repacking `vendor_boot`.
 
 ### 4. Required macOS 27.3 Userland Configuration (Verified on Real Hardware)

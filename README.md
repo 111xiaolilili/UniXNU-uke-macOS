@@ -185,6 +185,22 @@ sudo codesign -s - -f /usr/local/bin/uke-vmm
 /usr/local/bin/uke-vmm info && /usr/local/bin/uke-vmm selftest
 ```
 
+### 3.3.1 Userland Component Health Check (Mandatory for AI Agents)
+
+Flashing `boot.img` / `vendor_boot.img` does not install rotation, Dynamic Island,
+NPU/ANE, AppleAuthStore and other userland components. This repository ships a
+machine-readable registry (`userland-components.json`) and a checker:
+
+```sh
+python3 scripts/check-userland-components.py            # human readable
+python3 scripts/check-userland-components.py --strict   # non-zero if required/recommended missing
+python3 scripts/check-userland-components.py --json     # for AI agents
+```
+
+Each component lists its files, launchd services, source/build location and a
+`repair` command. Run the repair for every MISSING component until `--strict`
+returns 0. Full details: [docs/USERLAND-COMPONENTS.md](docs/USERLAND-COMPONENTS.md).
+
 ### 3.4 Live Kernel Diagnostics & Charge Limit (`sysctl`)
 
 ```sh
