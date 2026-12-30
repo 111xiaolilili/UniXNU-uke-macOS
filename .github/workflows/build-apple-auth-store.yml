@@ -156,6 +156,8 @@ jobs:
 
           p_mm = Path('compat/AppleAuthStoreCompat.mm')
           sm = p_mm.read_text(encoding='utf-8')
+          if '#include <ifaddrs.h>' not in sm:
+              sm = '#include <ifaddrs.h>\n#include <net/if_dl.h>\n' + sm
           anchor = '\tconst char *pn = getprogname();\n\tif (pn != NULL && *pn != \'\\0\') {\n\t\tstrlcpy(g_proc, pn, sizeof(g_proc));\n\t}\n'
           assert anchor in sm, 'Missing getprogname() anchor in AppleAuthStoreCompat.mm'
           alias_block = anchor + (
@@ -168,8 +170,51 @@ jobs:
               '\t}\n'
           )
           sm = sm.replace(anchor, alias_block, 1)
+          # 5. Hook +[AMSDevice deviceGUID] on macOS when en0 is not IOPrimaryInterface
+          hook_anchor = '\t\tcnt += rw_hook_method("AMSPurchaseRequestEncoder", "encodeRequest", false, (IMP)hook_ams_encode_purchase, (IMP *)&orig_ams_encode_purchase) ? 1 : 0;\n'
+          assert hook_anchor in sm, 'Missing AMSPurchaseRequestEncoder anchor in AppleAuthStoreCompat.mm'
+          guid_fn = (
+              '\nstatic NSString *(*orig_ams_device_guid)(id, SEL);\n'
+              'static NSString *hook_ams_device_guid(id self, SEL _cmd) {\n'
+              '\tNSString *orig = orig_ams_device_guid != NULL ? orig_ams_device_guid(self, _cmd) : nil;\n'
+              '\tif ([orig isKindOfClass:[NSString class]] && orig.length >= 12) return orig;\n'
+              '\tstatic NSString *cachedGuid = nil;\n'
+              '\tstatic dispatch_once_t onceToken;\n'
+              '\tdispatch_once(&onceToken, ^{\n'
+              '\t\tstruct ifaddrs *ifap = NULL;\n'
+              '\t\tif (getifaddrs(&ifap) == 0 && ifap != NULL) {\n'
+              '\t\t\tfor (struct ifaddrs *ifa = ifap; ifa != NULL; ifa = ifa->ifa_next) {\n'
+              '\t\t\t\tif (ifa->ifa_name == NULL || strcmp(ifa->ifa_name, "en0") != 0) continue;\n'
+              '\t\t\t\tif (ifa->ifa_addr == NULL || ifa->ifa_addr->sa_family != AF_LINK) continue;\n'
+              '\t\t\t\tconst struct sockaddr_dl *sdl = (const struct sockaddr_dl *)ifa->ifa_addr;\n'
+              '\t\t\t\tif (sdl->sdl_alen == 6) {\n'
+              '\t\t\t\t\tconst uint8_t *m = (const uint8_t *)LLADDR(sdl);\n'
+              '\t\t\t\t\tif (m[0] || m[1] || m[2] || m[3] || m[4] || m[5]) {\n'
+              '\t\t\t\t\t\tcachedGuid = [NSString stringWithFormat:@"%02X%02X%02X%02X%02X%02X", m[0], m[1], m[2], m[3], m[4], m[5]];\n'
+              '\t\t\t\t\t\tbreak;\n'
+              '\t\t\t\t\t}\n'
+              '\t\t\t\t}\n'
+              '\t\t\t}\n'
+              '\t\t\tfreeifaddrs(ifap);\n'
+              '\t\t}\n'
+              '\t\tif (cachedGuid == nil) {\n'
+              '\t\t\tNSData *sd = [NSData dataWithContentsOfFile:@"/private/var/db/unixnu-auth/adi/state.json"];\n'
+              '\t\t\tif (sd != nil) {\n'
+              '\t\t\t\tNSDictionary *j = [NSJSONSerialization JSONObjectWithData:sd options:0 error:nil];\n'
+              '\t\t\t\tNSString *hw = [j isKindOfClass:[NSDictionary class]] ? j[@"hw_hex"] : nil;\n'
+              '\t\t\t\tif ([hw isKindOfClass:[NSString class]] && hw.length >= 12) cachedGuid = [[hw substringToIndex:12] uppercaseString];\n'
+              '\t\t\t}\n'
+              '\t\t}\n'
+              '\t});\n'
+              '\treturn cachedGuid;\n'
+              '}\n'
+          )
+          pos = sm.find(hook_anchor)
+          fn_start = sm.rfind('\nstatic void\n', 0, pos)
+          sm = sm[:fn_start] + '\n' + guid_fn + sm[fn_start:]
+          sm = sm.replace(hook_anchor, hook_anchor + '\t\tcnt += rw_hook_method("AMSDevice", "deviceGUID", true, (IMP)hook_ams_device_guid, (IMP *)&orig_ams_device_guid) ? 1 : 0;\n', 1)
           p_mm.write_text(sm, encoding='utf-8')
-          print('[OK] Adapted build scripts + macOS 27.3 process aliases (App Store, System Settings, AppleIDSettings, iCloudHelper, storeuid)')
+          print('[OK] Adapted build scripts + macOS 27.3 process aliases + AMSDevice.deviceGUID fallback')
           PY
 
       - name: Restore Unicorn static archive cache (for unixnu-sapd)
