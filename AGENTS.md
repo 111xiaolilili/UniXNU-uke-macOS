@@ -296,6 +296,10 @@ Rules for AI agents:
 4. Re-run `--strict` until it exits 0. Report any remaining blocker with its exact
    missing paths and prerequisites.
 
+For a one-shot first install / repair, use `sudo python3 scripts/install-userland-components.py --apply`
+(it installs the signed `userland_updates` raw files from `ota-changelog.json`, verifies SHA-256,
+and bootstraps the LaunchDaemons — hot install, no reboot, no Release needed).
+
 ---
 
 ## 5. Workflow B: Local Build (Linux Cross-Build & macOS) + Repacking `kernel.macho` into `vendor_boot.img`

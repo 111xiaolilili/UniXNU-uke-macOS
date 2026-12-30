@@ -154,3 +154,18 @@ git commit -m "chore(ota): publish userland ..." && git push
 - NPU/ANE 仍不在此 OTA 中（内核驱动尚未进入公共仓）。
 - 改动了 `prebuilt/userland/` 下的二进制或 plist 后，必须重新运行
   `publish-userland-ota.py` 重算 sha256/签名并重签 `ota-changelog.json.sig`。
+
+### 直接首次安装（不经过 Updater App）
+
+也在设备上用仓库脚本从同一份签名清单直接安装并拉起服务（热安装，无需重启、无需
+发 Release）：
+
+```sh
+sudo python3 scripts/install-userland-components.py            # 先看计划（dry run）
+sudo python3 scripts/install-userland-components.py --apply    # 下载并安装
+sudo python3 scripts/install-userland-components.py --apply --component rotation
+```
+
+脚本会读取 `ota-changelog.json` 的 `userland_updates`，下载 raw 文件、校验 SHA-256、
+按白名单路径安装，并对 `/Library/LaunchDaemons/*.plist` 执行 `launchctl bootstrap`
+（已加载服务则 `kickstart`）。

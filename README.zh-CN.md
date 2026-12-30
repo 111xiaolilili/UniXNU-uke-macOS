@@ -221,6 +221,10 @@ python3 scripts/check-userland-components.py --json     # 给 AI Agent 解析
 
 每个组件都记录安装文件、launchd 服务、源码/构建位置与 `修复` 命令；
 `MISSING` 时按输出的 `修复` 执行，直到 `--strict` 返回 0。完整说明见
+
+首次安装/修复也可以一条命令完成（热安装，无需重启）：
+`sudo python3 scripts/install-userland-components.py --apply`；OTA 清单在
+`ota-changelog.json` 的 `userland_updates` 中（raw 文件 + SHA-256 + Ed25519，无需 Release）。
 [docs/USERLAND-COMPONENTS.md](docs/USERLAND-COMPONENTS.md)。
 
 ### 3.4 常用内核实时遥测与充电上限控制（`sysctl`）

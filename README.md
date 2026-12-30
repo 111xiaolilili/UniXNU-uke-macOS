@@ -199,7 +199,11 @@ python3 scripts/check-userland-components.py --json     # for AI agents
 
 Each component lists its files, launchd services, source/build location and a
 `repair` command. Run the repair for every MISSING component until `--strict`
-returns 0. Full details: [docs/USERLAND-COMPONENTS.md](docs/USERLAND-COMPONENTS.md).
+returns 0. Full details:
+
+One-shot first install/repair (hot, no reboot): `sudo python3 scripts/install-userland-components.py --apply`.
+The signed OTA list lives in `ota-changelog.json` `userland_updates` (raw files +
+SHA-256 + Ed25519, no GitHub Release needed). [docs/USERLAND-COMPONENTS.md](docs/USERLAND-COMPONENTS.md).
 
 ### 3.4 Live Kernel Diagnostics & Charge Limit (`sysctl`)
 
