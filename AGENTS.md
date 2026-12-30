@@ -136,6 +136,45 @@ This repository targets **8 GB as the primary hardware-verified SKU** (`7.19 GiB
 
 ---
 
+## 3.6 Storage Architecture: 256 GB UFS 4.0 Primary, 8+128 GB UFS 3.1 Auto-Compatible
+
+This repository targets **8+256 GB (UFS 4.0)** as the primary hardware-verified SKU while keeping **8+128 GB (UFS 3.1)** compatible in the **same universal 16K kernel & UEFI** — do **NOT** disable MCQ globally or fork a separate 128 GB kernel.
+
+### Hardware Differences on 8+128 GB Units (Verified Against Stock Factory Image & `uke-linux#20`)
+- **Identical**: SoC (SM7675), 8 GB DRAM layout, stock DTBO (single board entry `0x08 0x00`), UEFI (`boot.img`), GPT LUN 0–5 layout (`boot_a`/`vendor_boot_a` = 96 MiB, `super` ≈ 11 GiB), and the 32 MiB `userdata` tail log (dynamically computed from GPT `last_lba`).
+- **Different**:
+  1. **UFS 3.1 flash** (e.g., SK hynix `HN8T05DEHKX073`, `bSpecVersion = 0x0310`) instead of UFS 4.0 (`0x0400`). Even though the SM7675 host controller reports UFSHCI `ver=0x400` and `CAP.MCQS=1`, enabling MCQ on UFS 3.1 triggers `OCS error = 4` reset storms under heavy writes.
+  2. **Smaller `userdata` partition** (~104–106 GiB usable vs. ~225 GiB on 256 GB). The default `192 GiB` APFS Data seed will be rejected by `native_ufs_store_open()` (`reason = "size"`).
+
+### How the Universal Kernel Handles Both Automatically
+- `drivers/ShengUfs/NativeUfs.cpp` (`enableUfsMcq()`): before enabling 8-queue MCQ, the driver queries UFS Device Descriptor `bSpecVersion` (offset `0x10..0x11`) on bring-up slot 0:
+  - **256 GB / 512 GB UFS 4.0 (`devSpec >= 0x0400`)**: proceeds unchanged into full-speed 8-queue UFSHCI 4.0 MCQ (`gMcqStatus = 1`, `3.22 GB/s`).
+  - **8+128 GB UFS 3.1 (`0 < devSpec < 0x0400`)**: automatically stays in **Legacy single-doorbell mode** (`gMcqStatus = -7`), avoiding `OCS error = 4` without requiring custom `boot-args`.
+  - **Overrides**: `native-ufs-mcq=0` forces Legacy mode on any device; `native-ufs-mcq=2` forces MCQ even on UFS 3.1 (testing only).
+
+### Step-by-Step Guide for 8+128 GB Users / Agents
+1. **Kernel & UEFI**: Use the **exact same** universal 16K `boot.img` and `vendor_boot.img` (`build-kernel-linux.yml` / `build-kernel-min.yml`, `ram_sku=auto`). Do **not** modify `board.toml` or disable MCQ globally.
+2. **Build an 80 GiB APFS Data Seed (REQUIRED — do NOT use the 192 GiB seed)**:
+   - **Via GitHub Actions** (`build-data-seed.yml`): dispatch with `data_gib=80` (leaves `80 + ~16.4 root + 1 log reserve ≈ 97.4 GiB < 104 GiB`), keeping `volume_uuid=BB2462E2-040E-4F82-9C69-CACB7A872551`.
+   - **Or locally on macOS**:
+     ```sh
+     sudo python3 scripts/make-macos-data-seed.py "$OS_IMAGE" build/macos-data-seed/data.dbr \
+       --gib 80 \
+       --volume-uuid BB2462E2-040E-4F82-9C69-CACB7A872551
+     ```
+   - First-time initialization: boot once with `data-reset=1` so the 80 GiB `SHNGDATA` store is written at the end of `userdata`, then remove `data-reset=1`.
+3. **Display / Touch Panel Variant Check (Independent of Storage Size)**:
+   - Stock `uke` ships two `o82` panels (CSOT `42 02 0b` and Tianma `36 02 0a`). Default builds embed `novatek_nt36532_o82_fw_csot.bin`; if touch does not respond on a Tianma unit, swap in `novatek_nt36532_o82_fw_tm.bin` (listed in `proprietary-files.txt`).
+4. **Verification & Diagnostics on 8+128 GB Hardware**:
+   - Auto-fallback is compile/logic-verified and awaiting community 8+128 GB hardware reports. Collect:
+     ```sh
+     ioreg -rn NativeUfsBlock | grep UkeUfsDiag
+     # Expected on 8+128 GB UFS 3.1: spec=0x0310 ... mcq=-7
+     # Expected on 256/512 GB UFS 4.0: spec=0x0400 ... mcq=1
+     ```
+
+---
+
 ## 4. On-Device Userland Installation & Required Patches (MUST Complete After First Boot)
 
 When helping a user bring up macOS 27.3 on `uke`, **flashing `boot.img` + `vendor_boot.img` alone is NOT enough** — guide the user (or run over SSH on the tablet) through these required patches and userland components:
