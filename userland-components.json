@@ -109,19 +109,22 @@
     },
     {
       "id": "apple-auth-store",
-      "name": "AppleAuthStore（Apple ID / App Store / iCloud 套件）",
+      "name": "AppleAuthStore（Apple ID / App Store / iCloud 四件套）",
       "category": "sep",
       "tier": "recommended",
       "files": [
         "/Library/Application Support/UniXNU/AppleAuthStore/libunixnu_apple_auth_store.dylib",
         "/usr/local/bin/unixnu-anisetted",
         "/usr/local/bin/unixnu-sapd",
+        "/usr/local/bin/unixnu-nacd",
         "/Library/LaunchDaemons/org.unixnu.anisetted.plist",
-        "/Library/LaunchDaemons/org.unixnu.sapd.plist"
+        "/Library/LaunchDaemons/org.unixnu.sapd.plist",
+        "/Library/LaunchDaemons/org.unixnu.nacd.plist"
       ],
       "services": [
         "org.unixnu.anisetted",
-        "org.unixnu.sapd"
+        "org.unixnu.sapd",
+        "org.unixnu.nacd"
       ],
       "source": "build-apple-auth-store.yml",
       "source_status": "ci",

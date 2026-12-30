@@ -6,7 +6,8 @@
     "date": "2026-12-30",
     "tag": "v1.1.0",
     "title": "UniXNU-uke-macOS v1.1.0 · 稳定版（原生 16K + Apple 生态全通）",
-    "notes": "【v1.1.0 稳定版 · 真机全功能大满贯】\n• 纯 Linux 云端 16K 内核构建（8 分钟）+ 无线 A/B 槽 OTA 闭环\n• 根卷 `/` 空间镜像 `/System/Volumes/Data`：修复 App Store 安装 Xcode 等大型应用误报空间不足（Code=706）\n• UFS 3.1（8+128 GB）自动回退 Legacy 单队列，256/512 GB UFS 4.0 保持 8 队列满速 MCQ\n• Apple ID + App Store + 设备列表 + iCloud 密码/钥匙串同步全通（`+[AMSDevice deviceGUID]` 每机独立 MAC + `cdpd_guard=0` + `/Library/Apple` 可写修复）\n• Wi-Fi 开机自动加入（DriverAvailable 事件 55）+ 触控/电池/停充旁路（`kern.unixnu_charge_limit`）大修\n• 统一 8G/12G UEFI 固件（0xA700DFAC 暖重启修复）+ Ed25519 全链路验签"
+    "notes": "【v1.1.0 稳定版 · 真机全功能大满贯】\n• 纯 Linux 云端 16K 内核构建（8 分钟）+ 无线 A/B 槽 OTA 闭环\n• 根卷 `/` 空间镜像 `/System/Volumes/Data`：修复 App Store 安装 Xcode 等大型应用误报空间不足（Code=706）\n• UFS 3.1（8+128 GB）自动回退 Legacy 单队列，256/512 GB UFS 4.0 保持 8 队列满速 MCQ\n• Apple ID + App Store + 设备列表 + iCloud 密码/钥匙串同步全通（`+[AMSDevice deviceGUID]` 每机独立 MAC + `cdpd_guard=0` + `/Library/Apple` 可写修复）\n• Wi-Fi 开机自动加入（DriverAvailable 事件 55）+ 触控/电池/停充旁路（`kern.unixnu_charge_limit`）大修\n• 统一 8G/12G UEFI 固件（0xA700DFAC 暖重启修复）+ Ed25519 全链路验签",
+    "required_userland": []
   },
   "history": [
     {
@@ -28,7 +29,7 @@
     {
       "id": "rotation-plist",
       "name": "旋转守护配置 (com.uke.rotationsync)",
-      "version": "userland-1",
+      "version": "0.0.1",
       "kind": "file",
       "category": "rotation",
       "url": "https://raw.githubusercontent.com/TongHuaQWQ/UniXNU-uke-macOS/main/tools/rotationsync/com.uke.rotationsync.plist",
@@ -42,7 +43,7 @@
     {
       "id": "rotation-bin",
       "name": "四向自动旋转 (uke-rotationsync)",
-      "version": "userland-1",
+      "version": "0.0.1",
       "kind": "file",
       "category": "rotation",
       "url": "https://raw.githubusercontent.com/TongHuaQWQ/UniXNU-uke-macOS/main/prebuilt/userland/uke-rotationsync",
@@ -57,7 +58,7 @@
     {
       "id": "sep-sync-plist",
       "name": "SEP 同步守护配置 (com.uke.sep-sync)",
-      "version": "userland-1",
+      "version": "0.0.1",
       "kind": "file",
       "category": "sep",
       "url": "https://raw.githubusercontent.com/TongHuaQWQ/UniXNU-uke-macOS/main/tools/sep/com.uke.sep-sync.plist",
@@ -71,7 +72,7 @@
     {
       "id": "sep-sync-bin",
       "name": "MinimalAppleSEP 密码同步 (uke-sep-tool)",
-      "version": "userland-1",
+      "version": "0.0.1",
       "kind": "file",
       "category": "sep",
       "url": "https://raw.githubusercontent.com/TongHuaQWQ/UniXNU-uke-macOS/main/prebuilt/userland/uke-sep-tool",
@@ -86,7 +87,7 @@
     {
       "id": "gunyah-linux",
       "name": "Gunyah Linux 启动脚本 (uke-linux)",
-      "version": "userland-1",
+      "version": "0.0.1",
       "kind": "file",
       "category": "gunyah",
       "url": "https://raw.githubusercontent.com/TongHuaQWQ/UniXNU-uke-macOS/main/tools/gunyah/uke-linux",
@@ -100,7 +101,7 @@
     {
       "id": "gunyah-vmm",
       "name": "Gunyah EL2 VMM (uke-vmm)",
-      "version": "userland-1",
+      "version": "0.0.1",
       "kind": "file",
       "category": "gunyah",
       "url": "https://raw.githubusercontent.com/TongHuaQWQ/UniXNU-uke-macOS/main/prebuilt/userland/uke-vmm",
@@ -114,7 +115,7 @@
     {
       "id": "dynamic-island-setup",
       "name": "灵动岛自补丁工具 (uke-island-setup)",
-      "version": "userland-1",
+      "version": "0.0.1",
       "kind": "file",
       "category": "npu",
       "url": "https://raw.githubusercontent.com/TongHuaQWQ/UniXNU-uke-macOS/main/prebuilt/userland/uke-island-setup",
@@ -128,7 +129,7 @@
     {
       "id": "dynamic-island-bind-mount",
       "name": "灵动岛 bindfs 挂载器 (uke-bind-mount)",
-      "version": "userland-1",
+      "version": "0.0.1",
       "kind": "file",
       "category": "npu",
       "url": "https://raw.githubusercontent.com/TongHuaQWQ/UniXNU-uke-macOS/main/prebuilt/userland/uke-bind-mount",
@@ -142,7 +143,7 @@
     {
       "id": "dynamic-island-plist",
       "name": "灵动岛守护配置 (org.unixnu.dynamic-island)",
-      "version": "userland-1",
+      "version": "0.0.1",
       "kind": "file",
       "category": "npu",
       "url": "https://raw.githubusercontent.com/TongHuaQWQ/UniXNU-uke-macOS/main/tools/dynamic-island/org.unixnu.dynamic-island.plist",

@@ -468,6 +468,8 @@ fastboot reboot
 
 ## OTA, Ed25519 Signing & Userland Configuration (`UniXNU-Updater`)
 
+> **Full Maintenance Runbook**: See [`docs/OTA-MAINTENANCE.md`](docs/OTA-MAINTENANCE.md) for step-by-step instructions on bumping per-component `0.0.1` SemVer versions, triggering kernel-coupled mandatory userland updates (`required_userland`), managing the developer local ledger (`component-versions.json`), and releasing `UniXNU-Updater`.
+
 ### 1. Default CI Workflow & Dual Release Channels
 - **Default kernel workflow**: `.github/workflows/build-kernel-linux.yml` (pure Ubuntu Linux cross-build, ~8 min, zero macOS runner queue).
 - **Dual channels** (declared in `ota-catalog.json` and `ota-changelog.json`):
@@ -487,8 +489,8 @@ fastboot reboot
 ### 3. Adding New Companion Apps or Userland Components
 - Register new companion apps (`kind: "app_zip"`, installed to `/Applications/<Name>.app`) or userland components in `ota-catalog.json` under `components` and re-sign `ota-catalog.json.sig`. `UniXNU Updater.app` dynamically verifies and installs `app_zip` packages with SHA-256 + Ed25519 + `codesign` checks without requiring a new Updater release.
 - For local detection/repair (flashing does not install userland), add the component to `userland-components.json` (files, launchd labels, tier, source, repair, verify) so `python3 scripts/check-userland-components.py` reports it. See §4.4 and `docs/USERLAND-COMPONENTS.md`.
-- To publish repo-sourced userland components via OTA (no GitHub Release, no reboot): put the signed arm64 binaries in `prebuilt/userland/` (or reuse `tools/...` for plists/scripts), then run `python3 scripts/publish-userland-ota.py --key <ota-ed25519.priv> --version userland-N` to refresh signed `userland_updates` in `ota-changelog.json` (+ re-signed `.sig`) and commit. Update the artifact mapping in `PACKAGES` in that script. Existing UniXNU Updater (>= v0.4.5) shows the items in 「其他可用更新」 and installs them hot. Keep the prebuilt trustcache-approved `uke-bind-mount` (CDHash 181683a7...) — do not replace it with a fresh build without updating trustcache. See `docs/USERLAND-COMPONENTS.md` §OTA 推送.
-- All userland binaries requiring AMFI TrustCache whitelisting must register their 16K CDHashes in `/Library/Application Support/UniXNUUpdater/trust-registry.json` (keyed by component name) so kernel, GPU, and `AppleAuthStore` updates never drop each other's signatures when repacking `vendor_boot`.
+- To publish repo-sourced userland components via OTA (no GitHub Release, no reboot): put the signed arm64 binaries in `prebuilt/userland/` (or reuse `tools/...` for plists/scripts), bump **only the changed component's individual SemVer** (`0.0.1` → `0.0.2`) in `PACKAGES` inside `scripts/publish-userland-ota.py`, then run `python3 scripts/publish-userland-ota.py --key <ota-ed25519.priv>` to refresh signed `userland_updates` in `ota-changelog.json` (+ re-signed `.sig`) and commit. If a kernel major update requires coupled userland updates, list them in `latest.required_userland` (`ota-changelog.json`) and `channels.stable.required_userland` (`ota-catalog.json`) — see `docs/OTA-MAINTENANCE.md`. Keep the prebuilt trustcache-approved `uke-bind-mount` (CDHash 181683a7...) — do not replace it with a fresh build without updating trustcache.
+- All userland binaries requiring AMFI TrustCache whitelisting must register their 16K CDHashes in `/Library/Application Support/UniXNUUpdater/trust-registry.json` (keyed by component name) so kernel, GPU, and `AppleAuthStore` updates never drop each other's signatures when repacking `vendor_boot`. Installed component versions are tracked in `/Library/Application Support/UniXNUUpdater/component-versions.json` (never add an "ignore version" UI button for end users).
 
 ### 4. Required macOS 27.3 Userland Configuration (Verified on Real Hardware)
 When deploying or debugging the macOS 27.3 userland Apple ecosystem & installer stack (`AppleAuthStore` + App Store + Xcode + iCloud Passwords):
