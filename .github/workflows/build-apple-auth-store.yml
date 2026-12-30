@@ -71,6 +71,14 @@ jobs:
     timeout-minutes: 60
 
     steps:
+      - name: Check out device signing helper (scripts/sign-ota.py)
+        uses: actions/checkout@v4
+        with:
+          path: UniXNU-uke
+          sparse-checkout: |
+            scripts/sign-ota.py
+          sparse-checkout-cone-mode: false
+
       - name: Check out AppleAuthStore
         uses: actions/checkout@v4
         with:
@@ -302,7 +310,7 @@ jobs:
         run: |
           if [ -n "${OTA_SIGNING_KEY:-}" ] && [ -f out-auth-store/manifest.json ]; then
             python3 -c 'import cryptography' 2>/dev/null || python3 -m pip install --quiet cryptography
-            python3 scripts/sign-ota.py sign-manifest \
+            python3 UniXNU-uke/scripts/sign-ota.py sign-manifest \
               --key-env OTA_SIGNING_KEY \
               --in out-auth-store/manifest.json \
               --out out-auth-store/manifest.json.sig

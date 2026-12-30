@@ -11,7 +11,7 @@
 - **Kernel & OS**: Native **16 KiB** ARM64 XNU (`__ARM_16K_PG__=1`, `hw.pagesize=16384`, 32 KiB kernel stacks) running macOS 27.3 (`26C5035r`, profile `macos-27.3-uke`, defconfig `uke-macos_defconfig`).
 - **Core Builder**: `TongHuaQWQ/UniXNU` (branch `macos`) — carries the `macos-27.3-uke` OS profile and xnu-12377 base series.
 - **SoC Layer**: `Allenwdk/UniXNU-sm7675-common` (pinned in `feeds.toml`, checked out as sibling `../UniXNU-sm7675-common`).
-- **GPU Metal Frontend (Decoupled)**: `TongHuaQWQ/NativeMetal` (branch `feat/uke-a732-v3-vsc-gmem` @ `cb282cf`, pinned in `feeds.toml`) — builds `NativeAdrenoMetalV2.bundle` independently from XNU.
+- **GPU Metal Frontend (Decoupled)**: `TongHuaQWQ/NativeMetal` (branch `pr/adreno-732-support` @ `7035cd1`, pinned in `feeds.toml`, paired with `patches/mesa/0001-ir3-spill-sparse-next-use-distance.patch` PR #102 Safari/WebKit OOM fix) — builds `NativeAdrenoMetalV2.bundle` independently from XNU.
 - **On-Device Updater**: [`TongHuaQWQ/UniXNU-Updater`](https://github.com/TongHuaQWQ/UniXNU-Updater) — native macOS AppKit app that detects 8 GB/12 GB RAM via `hw.memsize`, syncs the user's Fork, dispatches GitHub Actions CI, downloads artifacts, and handles on-device updates/rollback.
 
 ### Key Directories
@@ -89,7 +89,7 @@ The repository uses **decoupled CI workflows** so kernel, GPU, and auth/store us
   - `kernel-linux` / `kernel` completes with `unresolved closure references: 0; stubbed functions: 0`, `ptrauth IOService::_Dispatch mismatches: 0`, `native.macho` ~30 MiB, `kernel.macho` ~137 MiB.
 
 ### 3.2 Build `NativeAdrenoMetalV2.bundle` (`build-nativemetal-v2.yml`)
-- **What it does**: Independently checks out `NativeMetal` (default from `feeds.toml`: `TongHuaQWQ/NativeMetal@cb282cf`) + pinned Mesa (`manifests/mesa_pin.json`: `85fda3b36405`), installs `llvm ninja bison flex glslang` + Python venv (`meson mako pyyaml packaging setuptools`) + Rust `rust-src`, runs `scripts/build-nativemetal-v2.py` + `scripts/rust-pac-rewrite.py` + ad-hoc `codesign`, and uploads **`uke-nativemetal-v2`** (`NativeAdrenoMetalV2.bundle` + `NativeAdrenoMetalV2.sha256`).
+- **What it does**: Independently checks out `NativeMetal` (default from `feeds.toml`: `TongHuaQWQ/NativeMetal` `pr/adreno-732-support` @ `7035cd1`, A732 V3b HW-VSC + Binning VS + Empty-Tile Skip + Per-Draw SDS + Bpp-aware CCU) + pinned Mesa (`manifests/mesa_pin.json`) + `patches/mesa/0001-ir3-spill-sparse-next-use-distance.patch` (PR #102 OOM fix), installs `llvm ninja bison flex glslang` + Python venv (`meson mako pyyaml packaging setuptools`) + Rust `rust-src`, runs `scripts/build-nativemetal-v2.py` + `scripts/rust-pac-rewrite.py` + ad-hoc `codesign`, and uploads **`uke-nativemetal-v2`** (`NativeAdrenoMetalV2.bundle`, `NativeAdrenoMetalV2.sha256`, optional Ed25519 `NativeAdrenoMetalV2.sig`).
 - **Dispatch via GitHub CLI (`gh`)**:
   ```sh
   gh workflow run build-nativemetal-v2.yml
@@ -99,10 +99,10 @@ The repository uses **decoupled CI workflows** so kernel, GPU, and auth/store us
 - **Note on Updating `NativeAdrenoMetalV2`**: It is a userspace Metal bundle, NOT linked into XNU. Under native AMFI, updating it does **not** require rebuilding XNU — just repack `gpuaddon` + update `nativemetal-v2` CDHash in `/Library/Application Support/UniXNUUpdater/trust-registry.json` (handled automatically by `UniXNU-Updater`).
 
 ### 3.3 Build `UniXNU/AppleAuthStore` (`build-apple-auth-store.yml`)
-- **What it does**: Runs on `macos-latest`, executes all 6 ASan+UBSan host unit tests in `UniXNU/AppleAuthStore`, cross-compiles `libunixnu_apple_auth_store.dylib` and `unixnu-anisetted` with `--pagesize 16384`, emits `manifest.json` (SHA-256 + 16K CDHash + required XNU patch list), and uploads **`uke-apple-auth-store`**.
+- **What it does**: Runs on `macos-15`, executes all 6 host unit tests in `UniXNU/AppleAuthStore`, adapts build scripts & process aliases for macOS 27.3 (`App Store`, `System Settings`, `AppleIDSettings`, `com.apple.iCloudHelper`, `storeuid`, `storekitagent`, `storeaccountd`, `commerce`) plus per-device `+[AMSDevice deviceGUID]` (`en0` MAC fallback), cross-compiles the **three-piece stack** (`libunixnu_apple_auth_store.dylib` + `unixnu-anisetted` `:6969` + `unixnu-sapd` `:8099` Unicorn v2.1.1) with `--pagesize 16384`, bundles `fetch-fp-engines.py`, emits `manifest.json` (SHA-256 + 16K CDHashes + optional Ed25519 `.sig`), and uploads **`uke-apple-auth-store`**.
 - **Dispatch via GitHub CLI (`gh`)**:
   ```sh
-  gh workflow run build-apple-auth-store.yml -f pagesize=16384
+  gh workflow run build-apple-auth-store.yml -f platform=macos -f pagesize=16384
   ```
 
 ---
@@ -175,6 +175,45 @@ This repository targets **8+256 GB (UFS 4.0)** as the primary hardware-verified 
 
 ---
 
+## 3.7 End-to-End First-Time Installation Guide (Stock Android → Native 16K macOS 27.3)
+
+Use this checklist when guiding a user through a **brand-new installation** from stock Android (never skip Step 1):
+
+1. **Prerequisites & Mandatory Stock Backup**:
+   - Unlock the bootloader on Xiaomi Pad 7 / POCO Pad X1 (`uke`, SM7675, 8 GB / 12 GB, 128 GB / 256 GB / 512 GB).
+   - Boot TWRP or recovery and back up at minimum stock `boot_a.img` and `vendor_boot_a.img` (plus `modem` / `bluetooth` / `vendor` / `odm` if extracting firmware locally).
+   - **Emergency Android Rollback** (always works if `userdata` was not wiped for Android, or re-flash stock ROM):
+     ```sh
+     fastboot flash boot_a        /path/to/stock_boot_a.img
+     fastboot flash vendor_boot_a /path/to/stock_vendor_boot_a.img
+     fastboot --set-active=a
+     fastboot reboot
+     ```
+2. **Prepare the Four Flashable Artifacts** (via GitHub Actions on the user's Fork, or locally via `./unixnu`):
+   - **Unified 16K UEFI (`boot.img`)**: Run `build-uefi.yml` (streams DXE binaries from official Xiaomi CDN, produces 8G/12G unified `boot-uke-unified.img`).
+   - **16K Kernel (`kernel.macho`)**: Run `build-kernel-linux.yml` (`defconfig=uke-macos_defconfig`, `ram_sku=auto`, ~8 min, zero macOS queue).
+   - **GPU Plugin (`NativeAdrenoMetalV2.bundle`)**: Run `build-nativemetal-v2.yml` (produces `uke-nativemetal-v2`).
+   - **Root & APFS Data Seed (`userdata`)**:
+     - Prepare macOS 27.3 (`26C5035r`) root image (`./unixnu userdata -D ../UniXNU-uke-macOS`) and APFS Data seed (`build-data-seed.yml` or `scripts/make-macos-data-seed.py`):
+       - **256 GB / 512 GB**: `data_gib=192` (`volume_uuid=BB2462E2-040E-4F82-9C69-CACB7A872551`)
+       - **8+128 GB**: **MUST use `data_gib=80`** (see §3.6; `192 GiB` will be rejected on 128 GB `userdata`)
+     - Assemble initial `vendor_boot.img` (`./unixnu payload` + `./unixnu bootimg` with `kernel.macho`, `adt`, `vroot`, `gpuaddon`, `trustcache`, `scratch-data.img`).
+3. **First-Time Flash (Paired `boot_a` + `vendor_boot_a` + `userdata`)**:
+   ```sh
+   fastboot flash boot_a        boot-uke-unified.img
+   fastboot flash vendor_boot_a vendor_boot_initial.img
+   fastboot flash userdata      userdata-root.img
+   fastboot --set-active=a
+   fastboot reboot
+   ```
+   - On the **very first boot** to initialize the `SHNGDATA` APFS Data store at the tail of `userdata`, include `data-reset=1` in boot-args once, let macOS boot to Setup Assistant / desktop, then remove `data-reset=1` on subsequent boots so user data persists.
+4. **Post-First-Boot One-Stop Setup**:
+   - Complete §4.1 (`SecureToken` fix + `uke-sep-tool` + `com.uke.sep-sync.plist`) and §4.2 (`uke-rotationsync` + `/Applications/UniXNU Updater.app`).
+   - Open **`UniXNU Updater.app`** → install **Apple ID / App Store / iCloud 套件** (`AppleAuthStore` three-piece stack + automatic FairPlay engine fetch + `auth_native_mode.txt=fast` + `cdpd_guard.txt=0` + writable `/System/Volumes/Data/Library/Apple` fix).
+   - From this point on, **all future kernel, UEFI, GPU, and userland updates run wirelessly on-device via `UniXNU Updater.app`** with A/B slot protection (no PC / fastboot required).
+
+---
+
 ## 4. On-Device Userland Installation & Required Patches (MUST Complete After First Boot)
 
 When helping a user bring up macOS 27.3 on `uke`, **flashing `boot.img` + `vendor_boot.img` alone is NOT enough** — guide the user (or run over SSH on the tablet) through these required patches and userland components:
@@ -217,13 +256,13 @@ When helping a user bring up macOS 27.3 on `uke`, **flashing `boot.img` + `vendo
    - Install `/Applications/UniXNU Updater.app` from `TongHuaQWQ/UniXNU-Updater` releases.
    - Supports Linux/macOS dual-engine CI dispatch, in-place `vendor_boot` kernel & `NativeAdrenoMetalV2` updates, and persistent CDHash tracking via `/Library/Application Support/UniXNUUpdater/trust-registry.json` (prevents losing GPU or auth CDHashes across kernel updates).
 
-### 4.3 Optional: Installing `UniXNU/AppleAuthStore` (Apple ID / iCloud / App Store / APNs)
-- **Step 1 — Apply Required Kernel Patches (if enabling dylib injection)**:
-  - From the `uke-apple-auth-store` artifact (`patches/xnu/`) or `UniXNU/AppleAuthStore/patches/xnu/`, apply `apple-auth-store-inject.patch` and `csops-entitlements-teamid.patch` to XNU before building the kernel (check idempotency with `git apply --reverse --check` first; keep boot-args opt-in).
-- **Step 2 — Remove Legacy Injectors (Mutually Exclusive)**:
-  - Uninstall/disable any legacy `libuke_appleid.dylib` LaunchAgents and `redwood_anisetted` (`com.uke.anisetted`) before installing `AppleAuthStore`.
-- **Step 3 — Install Userland Binaries & Register 16K CDHashes**:
-  - Install `libunixnu_apple_auth_store.dylib` and `unixnu-anisetted` from `uke-apple-auth-store` onto the persistent Data volume at fixed paths, configure a single `LaunchDaemon` (`launchctl bootout` before `launchctl bootstrap`), and record both 16K CDHashes from `manifest.json` into `/Library/Application Support/UniXNUUpdater/trust-registry.json` under component key `"apple-auth-store"` so every subsequent `vendor_boot` repack automatically preserves them in `kernel.macho.trustcache`.
+### 4.3 Optional: Installing `UniXNU/AppleAuthStore` (Apple ID / iCloud / App Store / Xcode)
+- **Recommended (One-Click via `UniXNU Updater.app`)**:
+  - Dispatch `build-apple-auth-store.yml` (`platform=macos`, `pagesize=16384`) on your Fork (or use the signed release catalog), then open **`UniXNU Updater.app`** → **「其他可用更新」** → install **Apple ID / App Store / iCloud 套件**.
+  - The Updater automatically installs the three-piece stack (`libunixnu_apple_auth_store.dylib`, `unixnu-anisetted` `:6969`, `unixnu-sapd` `:8099`), fetches official FairPlay engines (`libCoreFP.so`, `libstoreapi.so`) to `/private/var/db/unixnu-auth/fp-engines/`, seeds `auth_native_mode.txt=fast` and `cdpd_guard.txt=0` (if absent), converts read-only `/System/Volumes/Data/Library/Apple` symlink to a real writable directory (fixing `system_installd` `Code=100` for Xcode / Apple `.pkg`), registers all 3 16K CDHashes in `/Library/Application Support/UniXNUUpdater/trust-registry.json`, and repacks `vendor_boot` in place.
+- **Manual Notes**:
+  - Kernel injection patches (`apple-auth-store-inject.patch` + `csops-entitlements-teamid.patch`) are already included in `patches/xnu/series` and activate automatically only when `/Library/Application Support/UniXNU/AppleAuthStore/libunixnu_apple_auth_store.dylib` exists.
+  - Remove any legacy `libuke_appleid.dylib` or `redwood_anisetted` (`com.uke.anisetted`) before installing `AppleAuthStore` (mutually exclusive). See the bottom section **§4 Required macOS 27.3 Userland Configuration** for exact paths and diagnostics.
 
 ---
 
