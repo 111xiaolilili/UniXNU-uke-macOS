@@ -296,6 +296,19 @@ jobs:
           print(json.dumps(manifest, indent=2))
           PY
 
+      - name: Ed25519 sign AppleAuthStore manifest (if OTA_SIGNING_KEY set)
+        env:
+          OTA_SIGNING_KEY: ${{ secrets.OTA_SIGNING_KEY }}
+        run: |
+          if [ -n "${OTA_SIGNING_KEY:-}" ] && [ -f out-auth-store/manifest.json ]; then
+            python3 -c 'import cryptography' 2>/dev/null || python3 -m pip install --quiet cryptography
+            python3 scripts/sign-ota.py sign-manifest \
+              --key-env OTA_SIGNING_KEY \
+              --in out-auth-store/manifest.json \
+              --out out-auth-store/manifest.json.sig
+            cat out-auth-store/manifest.json.sig
+          fi
+
       - name: Upload AppleAuthStore artifact
         uses: actions/upload-artifact@v4
         with:
