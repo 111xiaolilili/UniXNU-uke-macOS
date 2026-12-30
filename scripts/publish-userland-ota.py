@@ -1,19 +1,20 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-"""Generate signed `userland_updates` entries and update ota-changelog.json.
+"""Generate signed `userland_updates` entries in ota-changelog.json.
 
-Reads the built artifacts in --dist, uploads are expected to be published at
-GitHub release URLs, writes each file's SHA-256 + Ed25519 signature into
-ota-changelog.json, then signs the changelog itself.
+The artifacts live directly in this repository (no GitHub Release required):
+  - prebuilt executables: prebuilt/userland/<name>   (arm64 Mach-O, ad-hoc signed)
+  - plists / scripts:     tools/...                  (source in the repo)
+They are served over raw.githubusercontent.com and installed hot by
+UniXNU Updater's "其他可用更新" (file items, no reboot).
 
-Usage (in CI, after building dist/):
-  python3 scripts/publish-userland-ota.py --dist dist --tag userland-v1 \
-      --repo owner/repo --key-env OTA_SIGNING_KEY
+Run on the maintainer machine:
+  python3 scripts/publish-userland-ota.py --key /path/to/ota-ed25519.priv \
+      --version userland-1
 """
 import argparse
 import importlib.util
 import json
-import os
 import sys
 from pathlib import Path
 
@@ -28,41 +29,53 @@ def load_sign_ota():
     return mod
 
 
-# asset filename, id, display name, install path, mode, restart_service, trustcache, category
+# repo-relative path, id, display name, install path, mode, restart_service, category, note
 PACKAGES = [
-    ("com.uke.rotationsync.plist", "rotation-plist", "旋转守护配置 (com.uke.rotationsync)",
-     "/Library/LaunchDaemons/com.uke.rotationsync.plist", "0644", "", False, "rotation"),
-    ("uke-rotationsync", "rotation-bin", "四向自动旋转 (uke-rotationsync)",
-     "/usr/local/bin/uke-rotationsync", "0755", "system/com.uke.rotationsync", False, "rotation"),
-    ("com.uke.sep-sync.plist", "sep-sync-plist", "SEP 同步守护配置 (com.uke.sep-sync)",
-     "/Library/LaunchDaemons/com.uke.sep-sync.plist", "0644", "", False, "sep"),
-    ("uke-sep-tool", "sep-sync-bin", "MinimalAppleSEP 密码同步 (uke-sep-tool)",
-     "/usr/local/bin/uke-sep-tool", "0755", "system/com.uke.sep-sync", False, "sep"),
-    ("uke-linux", "gunyah-linux", "Gunyah Linux 启动脚本 (uke-linux)",
-     "/usr/local/bin/uke-linux", "0755", "", False, "gunyah"),
-    ("uke-vmm", "gunyah-vmm", "Gunyah EL2 VMM (uke-vmm)",
-     "/usr/local/bin/uke-vmm", "0755", "", False, "gunyah"),
-    ("uke-island-setup", "dynamic-island-setup", "灵动岛自补丁工具 (uke-island-setup)",
-     "/private/var/ngpu/npu/bin/uke-island-setup", "0755", "", False, "npu"),
-    ("uke-bind-mount", "dynamic-island-bind-mount", "灵动岛 bindfs 挂载器 (uke-bind-mount)",
-     "/private/var/ngpu/npu/bin/uke-bind-mount", "0755", "", True, "npu"),
-    ("org.unixnu.dynamic-island.plist", "dynamic-island-plist", "灵动岛守护配置 (org.unixnu.dynamic-island)",
-     "/Library/LaunchDaemons/org.unixnu.dynamic-island.plist", "0644", "", False, "npu"),
+    ("tools/rotationsync/com.uke.rotationsync.plist", "rotation-plist",
+     "旋转守护配置 (com.uke.rotationsync)",
+     "/Library/LaunchDaemons/com.uke.rotationsync.plist", "0644", "", "rotation",
+     "首次通过 OTA 安装时 LaunchDaemon 需重启后加载；后续更新直接 kickstart。"),
+    ("prebuilt/userland/uke-rotationsync", "rotation-bin",
+     "四向自动旋转 (uke-rotationsync)",
+     "/usr/local/bin/uke-rotationsync", "0755", "system/com.uke.rotationsync", "rotation",
+     "首次通过 OTA 安装时 LaunchDaemon 需重启后加载；后续更新直接 kickstart。"),
+    ("tools/sep/com.uke.sep-sync.plist", "sep-sync-plist",
+     "SEP 同步守护配置 (com.uke.sep-sync)",
+     "/Library/LaunchDaemons/com.uke.sep-sync.plist", "0644", "", "sep",
+     "首次通过 OTA 安装时 LaunchDaemon 需重启后加载；后续更新直接 kickstart。"),
+    ("prebuilt/userland/uke-sep-tool", "sep-sync-bin",
+     "MinimalAppleSEP 密码同步 (uke-sep-tool)",
+     "/usr/local/bin/uke-sep-tool", "0755", "system/com.uke.sep-sync", "sep",
+     "首次通过 OTA 安装时 LaunchDaemon 需重启后加载；后续更新直接 kickstart。"),
+    ("tools/gunyah/uke-linux", "gunyah-linux",
+     "Gunyah Linux 启动脚本 (uke-linux)",
+     "/usr/local/bin/uke-linux", "0755", "", "gunyah",
+     "纯用户态脚本，热更新。"),
+    ("prebuilt/userland/uke-vmm", "gunyah-vmm",
+     "Gunyah EL2 VMM (uke-vmm)",
+     "/usr/local/bin/uke-vmm", "0755", "", "gunyah",
+     "纯用户态 VMM，热更新。"),
+    ("prebuilt/userland/uke-island-setup", "dynamic-island-setup",
+     "灵动岛自补丁工具 (uke-island-setup)",
+     "/private/var/ngpu/npu/bin/uke-island-setup", "0755", "", "npu",
+     "纯用户态工具，热更新。"),
+    ("prebuilt/userland/uke-bind-mount", "dynamic-island-bind-mount",
+     "灵动岛 bindfs 挂载器 (uke-bind-mount)",
+     "/private/var/ngpu/npu/bin/uke-bind-mount", "0755", "", "npu",
+     "热更新；该二进制带 com.apple.private.bindfs-allow，CDHash 必须已在 "
+     "trustcache 中（r24 已知 CDHash 181683a7fbc26a77e24c1034a867243a8915e032）。"),
+    ("tools/dynamic-island/org.unixnu.dynamic-island.plist", "dynamic-island-plist",
+     "灵动岛守护配置 (org.unixnu.dynamic-island)",
+     "/Library/LaunchDaemons/org.unixnu.dynamic-island.plist", "0644", "", "npu",
+     "首次安装后重启时由 launchd 加载；之后由灵岛守护运行。"),
 ]
-
-EXTRA_NOTES = {
-    "dynamic-island-bind-mount":
-        "该二进制带 com.apple.private.bindfs-allow；Updater v0.4.6+ 会把它登记进 trustcache 并自动重包 vendor_boot（需重启生效）。",
-    "rotation-bin": "首次通过 OTA 安装时 LaunchDaemon 需重启后加载；后续更新会直接 kickstart。",
-    "sep-sync-bin": "首次通过 OTA 安装时 LaunchDaemon 需重启后加载；后续更新会直接 kickstart。",
-}
 
 
 def main() -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--dist", default="dist")
-    ap.add_argument("--tag", required=True)
-    ap.add_argument("--repo", default=os.environ.get("GITHUB_REPOSITORY", "TongHuaQWQ/UniXNU-uke-macOS"))
+    ap.add_argument("--repo", default="TongHuaQWQ/UniXNU-uke-macOS")
+    ap.add_argument("--ref", default="main")
+    ap.add_argument("--version", default="userland-1")
     ap.add_argument("--changelog", default=str(ROOT / "ota-changelog.json"))
     ap.add_argument("--key-env", default="OTA_SIGNING_KEY")
     ap.add_argument("--key")
@@ -73,25 +86,23 @@ def main() -> int:
         priv = sign_ota.load_private_key(args.key, None)
     else:
         priv = sign_ota.load_private_key(None, args.key_env)
-    dist = Path(args.dist)
     changelog_path = Path(args.changelog)
     data = json.loads(changelog_path.read_text(encoding="utf-8"))
     if not isinstance(data, dict):
         raise SystemExit("ota-changelog.json is not a JSON object")
 
     items = []
-    asset_files = []
-    for fname, item_id, name, install_path, mode, svc, trustcache, category in PACKAGES:
-        path = dist / fname
+    for rel, item_id, name, install_path, mode, svc, category, note in PACKAGES:
+        path = ROOT / rel
         if not path.is_file():
-            raise SystemExit(f"missing built asset: {path}")
+            raise SystemExit(f"missing file: {path}")
         sha = sign_ota.sha256_file_hex(path)
         sig = sign_ota.format_sig(priv.sign(sign_ota.file_message(path)))
-        url = f"https://github.com/{args.repo}/releases/download/{args.tag}/{fname}"
+        url = f"https://raw.githubusercontent.com/{args.repo}/{args.ref}/{rel}"
         item = {
             "id": item_id,
             "name": name,
-            "version": args.tag,
+            "version": args.version,
             "kind": "file",
             "category": category,
             "url": url,
@@ -100,18 +111,12 @@ def main() -> int:
             "install_path": install_path,
             "mode": mode,
             "ed25519_sig": sig,
-            "notes": (
-                (EXTRA_NOTES.get(item_id, "") + " " if EXTRA_NOTES.get(item_id) else "")
-                + "用户态组件 OTA（由发布流水线生成，SHA-256 + Ed25519 已签名）。"
-            ).strip(),
+            "notes": (note + " 用户态组件热更新（SHA-256 + Ed25519 已签名）。").strip(),
         }
         if svc:
             item["restart_service"] = svc
-        if trustcache:
-            item["trustcache"] = True
-            item["trustcache_component"] = "dynamic-island"
         items.append(item)
-        asset_files.append(fname)
+        print(f"[ota] {item_id:<24} {sha[:12]}… {rel}")
 
     data["userland_updates"] = items
     raw = (json.dumps(data, ensure_ascii=False, indent=2) + "\n").encode("utf-8")

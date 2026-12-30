@@ -119,32 +119,38 @@ sh tools/npu/fetch-x1e-sources.sh /private/var/ngpu/npu-src
 4. 通过签名的 `ota-changelog.json` `userland_updates`（`.sig` 重新生成）下发更新；
 5. 真机跑一遍 `--strict` 体检，把结果写进交接记录。
 
-## OTA 推送（`ota-changelog.json` + `userland_updates`）
+## OTA 推送（`ota-changelog.json` →「其他可用更新」热更新）
 
-仓库内置一条用户态 OTA 发布流水线 `.github/workflows/publish-userland.yml`：
+不需要发 GitHub Release，也不需要重启：
 
-1. 打并推送 tag `userland-v*`（例如 `userland-v1`）；
-2. `macos-26` runner 上编译 `uke-rotationsync` / `uke-sep-tool` / `uke-vmm` /
-   `uke-linux` / `uke-island-setup` / `uke-bind-mount`（带
-   `com.apple.private.bindfs-allow` entitlement），并在 tag 上创建 GitHub Release，
-   上传这些二进制与 plist；
-3. `scripts/publish-userland-ota.py` 为每个文件计算 SHA-256 并用 `OTA_SIGNING_KEY`
-   做 Ed25519 签名，写入 `ota-changelog.json` 的 `userland_updates`，随后重签
-   `ota-changelog.json.sig` 并由 CI 提交回 `main`。
+- 可执行文件直接放在仓库 `prebuilt/userland/`（arm64 Mach-O，已 ad-hoc 签名）；
+- plist / 脚本直接引用仓库里的 `tools/...`；
+- `ota-changelog.json` 的 `userland_updates` 引用这些文件的 raw URL，每条都带
+  SHA-256 + Ed25519（`ed25519_sig`），整个 changelog 也重新签名；
+- `UniXNU Updater` v0.4.5 的 GitHub 通道验签后把这些条目显示在
+  「其他可用更新」里，安装路径都在其精确白名单内，安装即热更新生效（`file` 项）。
 
-客户端行为（`UniXNU Updater`）：
+维护者刷新 OTA 清单：
 
-- v0.4.2+ 的 GitHub 通道读取 `ota-changelog.json`（验签）→「其他可用更新」出现
-  旋转 / SEP / Gunyah / 灵动岛条目；
-- 每个文件按 `sha256` 校验并在 `file` 安装白名单内安装；`ed25519_sig` 也会校验；
-- `uke-bind-mount` 项带 `"trustcache": true`：**需要 Updater v0.4.6+**，安装后会把
-  它的 CDHash 合并进 `/Library/Application Support/UniXNUUpdater/trust-registry.json`
-  并复用 vendor_boot 重包流程重建 trustcache、写入备用槽并切槽（需要重启）；
-  v0.4.5 及更早只会安装文件而不会更新 trustcache，灵动岛会在 AMFI 侧失败。
-- 首次通过 OTA 安装带 LaunchDaemon 的组件（旋转/SEP）时，服务需要重启后才被 launchd
-  加载；后续更新会自动 kickstart。
-- NPU/ANE 不在本条 OTA 中（内核驱动尚未进入公共仓）。
+```sh
+python3 scripts/publish-userland-ota.py --key /path/to/ota-ed25519.priv --version userland-2
+python3 scripts/sign-ota.py verify-manifest \
+  --pub "uxed1:OFOJ+ojENDiloQq3O85USdsTTs6trosqfiEyZw2JllE=" \
+  --in ota-changelog.json --sig ota-changelog.json.sig
+git add prebuilt/userland ota-changelog.json ota-changelog.json.sig
+git commit -m "chore(ota): publish userland ..." && git push
+```
 
-> 重新发布：换一个 tag（如 `userland-v2`）再推；工作流会覆盖 Release 资产并更新
-> `ota-changelog.json`。若 `OTA_SIGNING_KEY` 未配置，工作流会直接失败，避免写出
-> 无签名的 OTA 清单。
+说明：
+
+- 普通用户态文件（旋转/SEP/Gunyah/灵动岛）走 `userland_updates` 热更新，**不重包
+  vendor_boot、不重启**；`restart_service` 在已加载的 LaunchDaemon 上直接
+  `launchctl kickstart`。
+- 首次安装带 LaunchDaemon 的组件时，若检查脚本报「未加载服务」，执行一次
+  `launchctl bootstrap system /Library/LaunchDaemons/<label>.plist` 即可，不必重启。
+- `uke-bind-mount` 带 `com.apple.private.bindfs-allow`，使用的是已在 r24 trustcache
+  中的预编译二进制（CDHash `181683a7fbc26a77e24c1034a867243a8915e032`），因此可直接
+  热安装；**不要**用新编译的二进制替换它，除非先把新 CDHash 加入 trustcache。
+- NPU/ANE 仍不在此 OTA 中（内核驱动尚未进入公共仓）。
+- 改动了 `prebuilt/userland/` 下的二进制或 plist 后，必须重新运行
+  `publish-userland-ota.py` 重算 sha256/签名并重签 `ota-changelog.json.sig`。
