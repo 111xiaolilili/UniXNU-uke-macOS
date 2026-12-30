@@ -259,6 +259,7 @@ When helping a user bring up macOS 27.3 on `uke`, **flashing `boot.img` + `vendo
 4. **Dynamic Island (`uke-island-setup` + `uke-bind-mount`)**:
    - On-demand 26C5035r Dynamic Island (patches the installed `MenuBarAgent.app` copy in place, no Apple binary shipped). Source/plists: `tools/dynamic-island/`; exact commands: `docs/USERLAND-COMPONENTS.md` §灵动岛.
    - Requires kernel bindfs support (already in `patches/xnu/series`) and the exact 26C5035r `MenuBarAgent` (15,876,048 B). Disable with `touch /private/var/db/uke-dynamic-island-disabled`.
+   - **TrustCache**: `uke-bind-mount` carries `com.apple.private.bindfs-allow`; a newly compiled binary not registered in the kernel trustcache is killed by AMFI (`Killed: 9`, verified on device). Reuse a trustcache-registered binary or register its CDHash in the trustcache first. `uke-island-setup` has no private entitlement and compiles/runs on its own. Known r24 trustcache CDHash: `181683a7fbc26a77e24c1034a867243a8915e032`.
 5. **Hexagon NPU / ANE (`x1e-aned`, `x1e-npud`, ...)**:
    - Userland sources are pinned to `sqlsec/Snapdragon-Hackintosh` @ `c0d3d98` (`tools/npu/fetch-x1e-sources.sh` + `tools/npu/README.md`).
    - **The kernel `X1ECdsp` / `ANEDriver` / `H11ANEIn` support is not yet in this public repository.** The health checker reports the userland paths as MISSING on public builds; do not claim NPU/ANE works until the kernel driver is upstreamed.

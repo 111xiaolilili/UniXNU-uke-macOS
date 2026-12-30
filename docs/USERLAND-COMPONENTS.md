@@ -80,6 +80,15 @@ sudo /private/var/ngpu/npu/bin/uke-island-setup
 详见 `tools/dynamic-island/README.md`。关闭方式：`touch /private/var/db/uke-dynamic-island-disabled`
 后 `killall -9 MenuBarAgent`。
 
+> **TrustCache 注意**：`uke-bind-mount` 带 `com.apple.private.bindfs-allow`
+> 私有 entitlement，**新编译的二进制如果 CDHash 不在内核 trustcache 中会被
+> AMFI 直接 `Killed: 9`**（已在真机验证：现有 r24 trustcache 内的二进制可
+> 成功 mount，新编译的会被杀）。`uke-island-setup` 无私有 entitlement，可在
+> 本机编译（已真机编译通过）。若需要新编译 `uke-bind-mount`，必须先把其
+> CDHash 登记进 `/Library/Application Support/UniXNUUpdater/trust-registry.json`
+> 并重包 `vendor_boot` 的 trustcache；已登记在 r24 trustcache 的已知
+> CDHash 为 `181683a7fbc26a77e24c1034a867243a8915e032`。
+
 ## NPU / ANE（npu-ane）
 
 ```sh
@@ -91,6 +100,8 @@ sh tools/npu/fetch-x1e-sources.sh /private/var/ngpu/npu-src
 注意：该套件还依赖 SM7675 CDSP/`X1ECdsp`/`ANEDriver` 内核支持，**目前不在公共
 设备仓内**；公共构建上它会被体检标为 `MISSING`，等内核驱动上游后再补齐。
 另需 `proprietary-files.txt` 中的 `fastrpc_shell_unsigned_3`（绝不入库）。
+`x1e-aned` 还带 `com.apple.ane.iokit-user-access` 私有 entitlement，同样需要
+其 CDHash 在 trustcache 中。
 
 ## AppleAuthStore
 

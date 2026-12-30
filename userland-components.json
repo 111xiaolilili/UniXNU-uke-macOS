@@ -18,7 +18,9 @@
         "/usr/local/bin/uke-rotationsync",
         "/Library/LaunchDaemons/com.uke.rotationsync.plist"
       ],
-      "services": ["com.uke.rotationsync"],
+      "services": [
+        "com.uke.rotationsync"
+      ],
       "source": "tools/rotationsync",
       "source_status": "in_repo",
       "repair": "sudo bash tools/rotationsync/install.sh",
@@ -34,7 +36,9 @@
         "/usr/local/bin/uke-sep-tool",
         "/Library/LaunchDaemons/com.uke.sep-sync.plist"
       ],
-      "services": ["com.uke.sep-sync"],
+      "services": [
+        "com.uke.sep-sync"
+      ],
       "source": "tools/sep",
       "source_status": "in_repo",
       "repair": "clang -O2 -Wall -Wextra -Ipackage/minimal-applesep -framework IOKit -framework CoreFoundation tools/sep/uke_sep_tool.c -o /usr/local/bin/uke-sep-tool\ncodesign -s - -f --pagesize 16384 /usr/local/bin/uke-sep-tool\ninstall -m 644 -o root -g wheel tools/sep/com.uke.sep-sync.plist /Library/LaunchDaemons/com.uke.sep-sync.plist\nlaunchctl bootout system/com.uke.sep-sync 2>/dev/null || true\nlaunchctl bootstrap system /Library/LaunchDaemons/com.uke.sep-sync.plist",
@@ -67,12 +71,14 @@
         "/private/var/ngpu/npu/bin/uke-bind-mount",
         "/Library/LaunchDaemons/org.unixnu.dynamic-island.plist"
       ],
-      "services": ["org.unixnu.dynamic-island"],
+      "services": [
+        "org.unixnu.dynamic-island"
+      ],
       "source": "tools/dynamic-island",
       "source_status": "in_repo",
-      "repair": "install -d /private/var/ngpu/npu/bin\nclang -O2 -Wall -Wextra tools/dynamic-island/uke_island_setup.c -o /private/var/ngpu/npu/bin/uke-island-setup\ncodesign --force --sign - --timestamp=none --pagesize 16384 /private/var/ngpu/npu/bin/uke-island-setup\nclang -O2 -Wall -Wextra -arch arm64 tools/dynamic-island/uke_bind_mount.c -o /private/var/ngpu/npu/bin/uke-bind-mount\ncodesign --force --sign - --timestamp=none --entitlements tools/dynamic-island/uke-bind-mount.entitlements /private/var/ngpu/npu/bin/uke-bind-mount\ninstall -m 644 -o root -g wheel tools/dynamic-island/org.unixnu.dynamic-island.plist /Library/LaunchDaemons/org.unixnu.dynamic-island.plist\nlaunchctl bootout system/org.unixnu.dynamic-island 2>/dev/null || true\nlaunchctl bootstrap system /Library/LaunchDaemons/org.unixnu.dynamic-island.plist\n/private/var/ngpu/npu/bin/uke-island-setup",
+      "repair": "install -d /private/var/ngpu/npu/bin\nclang -O2 -Wall -Wextra tools/dynamic-island/uke_island_setup.c -o /private/var/ngpu/npu/bin/uke-island-setup\ncodesign --force --sign - --timestamp=none --pagesize 16384 /private/var/ngpu/npu/bin/uke-island-setup\n# uke-bind-mount 带 com.apple.private.bindfs-allow；新编译且 CDHash 不在 trustcache 中会被 AMFI Killed:9\n# 已有 trustcache 内版本（CDHash 181683a7...）时直接复用；否则编译后必须先登记 CDHash 进 trust-registry.json 并重包 trustcache\n[ -x /private/var/ngpu/npu/bin/uke-bind-mount ] || { clang -O2 -Wall -Wextra -arch arm64 tools/dynamic-island/uke_bind_mount.c -o /private/var/ngpu/npu/bin/uke-bind-mount; codesign --force --sign - --timestamp=none --entitlements tools/dynamic-island/uke-bind-mount.entitlements /private/var/ngpu/npu/bin/uke-bind-mount; }\ninstall -m 644 -o root -g wheel tools/dynamic-island/org.unixnu.dynamic-island.plist /Library/LaunchDaemons/org.unixnu.dynamic-island.plist\nlaunchctl bootout system/org.unixnu.dynamic-island 2>/dev/null || true\nlaunchctl bootstrap system /Library/LaunchDaemons/org.unixnu.dynamic-island.plist\n/private/var/ngpu/npu/bin/uke-island-setup",
       "verify": "stat -f '%N %T' /System/Library/CoreServices/MenuBarAgent.app",
-      "notes": "需要内核 bindfs 支持（见 patches/xnu 的 bindfs 补丁）与精确的 26C5035r MenuBarAgent（15,876,048 B）；工具会拒绝其他版本。支持 `touch /private/var/db/uke-dynamic-island-disabled` 关闭。源码在 tools/dynamic-island/，不依赖 NPU 守护进程。"
+      "notes": "需要内核 bindfs 支持（见 patches/xnu 的 bindfs 补丁）与精确的 26C5035r MenuBarAgent（15,876,048 B）；工具会拒绝其他版本。支持 `touch /private/var/db/uke-dynamic-island-disabled` 关闭。源码在 tools/dynamic-island/，不依赖 NPU 守护进程。 TrustCache：uke-bind-mount 需要 CDHash 已在 trustcache 中（本机实测未登记的编译产物被 AMFI Killed:9；r24 已知 CDHash 181683a7fbc26a77e24c1034a867243a8915e032）。uke-island-setup 无私有 entitlement，已真机编译通过。"
     },
     {
       "id": "npu-ane",
@@ -91,12 +97,15 @@
         "/Library/LaunchDaemons/com.x1e.aned.plist",
         "/Library/LaunchDaemons/org.unixnu.npu-bootstrap.plist"
       ],
-      "services": ["com.x1e.aned", "org.unixnu.npu-bootstrap"],
+      "services": [
+        "com.x1e.aned",
+        "org.unixnu.npu-bootstrap"
+      ],
       "source": "tools/npu",
       "source_status": "external",
       "repair": "sh tools/npu/fetch-x1e-sources.sh /private/var/ngpu/npu-src\n# 然后按 tools/npu/README.md 的 build.sh 步骤构建并安装",
       "verify": "sysctl -n debug.x1e_cdsp_pas && /usr/local/bin/x1e-ane-stat",
-      "notes": "源码在 sqlsec/Snapdragon-Hackintosh（已 pin 到 tools/npu/fetch-x1e-sources.sh），内核需要 CDSP/X1ECdsp + ANEDriver/H11ANEIn 支持；该内核驱动目前不在公共设备仓中，因此公共构建上此套件暂时不可用（先保留检测）。另需 proprietary-files.txt 中的 fastrpc_shell_unsigned_3。"
+      "notes": "源码在 sqlsec/Snapdragon-Hackintosh（已 pin 到 tools/npu/fetch-x1e-sources.sh），内核需要 CDSP/X1ECdsp + ANEDriver/H11ANEIn 支持；该内核驱动目前不在公共设备仓中，因此公共构建上此套件暂时不可用（先保留检测）。另需 proprietary-files.txt 中的 fastrpc_shell_unsigned_3。 x1e-aned 带 com.apple.ane.iokit-user-access，也要求其 CDHash 在 trustcache 内。"
     },
     {
       "id": "apple-auth-store",
@@ -110,7 +119,10 @@
         "/Library/LaunchDaemons/org.unixnu.anisetted.plist",
         "/Library/LaunchDaemons/org.unixnu.sapd.plist"
       ],
-      "services": ["org.unixnu.anisetted", "org.unixnu.sapd"],
+      "services": [
+        "org.unixnu.anisetted",
+        "org.unixnu.sapd"
+      ],
       "source": "build-apple-auth-store.yml",
       "source_status": "ci",
       "repair": "gh workflow run build-apple-auth-store.yml -f platform=macos -f pagesize=16384\n# 或在 UniXNU Updater: 检查更新 → 触发构建 → 等成功后再次检查更新 → 安装 Apple ID / App Store / iCloud 套件",
@@ -158,7 +170,9 @@
       "name": "SEP 注册辅助 (uke-sep-enroll)",
       "category": "sep",
       "tier": "optional",
-      "files": ["/usr/local/bin/uke-sep-enroll"],
+      "files": [
+        "/usr/local/bin/uke-sep-enroll"
+      ],
       "services": [],
       "source": null,
       "source_status": "not_in_repo",
