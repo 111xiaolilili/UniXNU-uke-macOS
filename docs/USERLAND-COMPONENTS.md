@@ -118,3 +118,33 @@ sh tools/npu/fetch-x1e-sources.sh /private/var/ngpu/npu-src
    `work/push/UniXNU-Updater/src/UniXNUUpdater.m` 的精确白名单 `isAllowedUserlandInstallPath`；
 4. 通过签名的 `ota-changelog.json` `userland_updates`（`.sig` 重新生成）下发更新；
 5. 真机跑一遍 `--strict` 体检，把结果写进交接记录。
+
+## OTA 推送（`ota-changelog.json` + `userland_updates`）
+
+仓库内置一条用户态 OTA 发布流水线 `.github/workflows/publish-userland.yml`：
+
+1. 打并推送 tag `userland-v*`（例如 `userland-v1`）；
+2. `macos-26` runner 上编译 `uke-rotationsync` / `uke-sep-tool` / `uke-vmm` /
+   `uke-linux` / `uke-island-setup` / `uke-bind-mount`（带
+   `com.apple.private.bindfs-allow` entitlement），并在 tag 上创建 GitHub Release，
+   上传这些二进制与 plist；
+3. `scripts/publish-userland-ota.py` 为每个文件计算 SHA-256 并用 `OTA_SIGNING_KEY`
+   做 Ed25519 签名，写入 `ota-changelog.json` 的 `userland_updates`，随后重签
+   `ota-changelog.json.sig` 并由 CI 提交回 `main`。
+
+客户端行为（`UniXNU Updater`）：
+
+- v0.4.2+ 的 GitHub 通道读取 `ota-changelog.json`（验签）→「其他可用更新」出现
+  旋转 / SEP / Gunyah / 灵动岛条目；
+- 每个文件按 `sha256` 校验并在 `file` 安装白名单内安装；`ed25519_sig` 也会校验；
+- `uke-bind-mount` 项带 `"trustcache": true`：**需要 Updater v0.4.6+**，安装后会把
+  它的 CDHash 合并进 `/Library/Application Support/UniXNUUpdater/trust-registry.json`
+  并复用 vendor_boot 重包流程重建 trustcache、写入备用槽并切槽（需要重启）；
+  v0.4.5 及更早只会安装文件而不会更新 trustcache，灵动岛会在 AMFI 侧失败。
+- 首次通过 OTA 安装带 LaunchDaemon 的组件（旋转/SEP）时，服务需要重启后才被 launchd
+  加载；后续更新会自动 kickstart。
+- NPU/ANE 不在本条 OTA 中（内核驱动尚未进入公共仓）。
+
+> 重新发布：换一个 tag（如 `userland-v2`）再推；工作流会覆盖 Release 资产并更新
+> `ota-changelog.json`。若 `OTA_SIGNING_KEY` 未配置，工作流会直接失败，避免写出
+> 无签名的 OTA 清单。
