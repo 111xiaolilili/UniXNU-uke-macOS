@@ -349,3 +349,42 @@ fastboot reboot
 6. **Before Publishing Upstream / PRs**:
    - Run `python3 scripts/porting-record.py check --device .` from the `UniXNU` checkout whenever `porting.toml` is updated.
    - Reference docs: [UniXNU Porting](https://unixnu.com/porting/), [Device Repositories](https://unixnu.com/porting/device-repository), [Components](https://unixnu.com/reference/components).
+
+---
+
+## OTA, Ed25519 Signing & Userland Configuration (`UniXNU-Updater`)
+
+### 1. Default CI Workflow & Dual Release Channels
+- **Default kernel workflow**: `.github/workflows/build-kernel-linux.yml` (pure Ubuntu Linux cross-build, ~8 min, zero macOS runner queue).
+- **Dual channels** (declared in `ota-catalog.json` and `ota-changelog.json`):
+  - **Stable (`稳定版`, default in `UniXNU Updater.app`)**: reads Ed25519-verified `ota-catalog.json` (`channels.stable`) + `ota-changelog.json` + GitHub Releases (`releases/latest`). Only bump `channels.stable.version` and tag `vX.Y.Z` after real-hardware verification.
+  - **Fast (`快更版`)**: tracks latest GitHub tag (`/tags?per_page=1`) and `main` HEAD green Linux CI builds.
+
+### 2. Ed25519 Artifact & Catalog Signing
+- Signing helper: `scripts/sign-ota.py` (RFC 8032 Ed25519, domain-separated `UX-ED25519-FILE-v1` and `UX-ED25519-MANIFEST-v1`).
+- CI workflows (`build-kernel-linux.yml`, `build-uefi.yml`, `build-apple-auth-store.yml`, `build-nativemetal-v2.yml`) automatically emit `.sig` files whenever repository secret `OTA_SIGNING_KEY` (`uxedpriv1:...`) is set.
+- **Never commit private keys** (`uxedpriv1:...`). Only commit public `.sig` files and the `uxed1:...` public key in `ota-catalog.json`.
+- Whenever you edit `ota-catalog.json` or `ota-changelog.json`, re-sign them before pushing:
+  ```sh
+  python3 scripts/sign-ota.py sign-manifest --key /path/to/ota-ed25519.priv --in ota-catalog.json --out ota-catalog.json.sig
+  python3 scripts/sign-ota.py sign-manifest --key /path/to/ota-ed25519.priv --in ota-changelog.json --out ota-changelog.json.sig
+  ```
+
+### 3. Adding New Companion Apps or Userland Components
+- Register new companion apps (`kind: "app_zip"`, installed to `/Applications/<Name>.app`) or userland components in `ota-catalog.json` under `components` and re-sign `ota-catalog.json.sig`. `UniXNU Updater.app` dynamically verifies and installs `app_zip` packages with SHA-256 + Ed25519 + `codesign` checks without requiring a new Updater release.
+- All userland binaries requiring AMFI TrustCache whitelisting must register their 16K CDHashes in `/Library/Application Support/UniXNUUpdater/trust-registry.json` (keyed by component name) so kernel, GPU, and `AppleAuthStore` updates never drop each other's signatures when repacking `vendor_boot`.
+
+### 4. Required macOS 27.3 Userland Configuration (Verified on Real Hardware)
+When deploying or debugging the macOS 27.3 userland Apple ecosystem & installer stack (`AppleAuthStore` + App Store + Xcode + iCloud Passwords):
+- **Three-piece `AppleAuthStore` stack** (built by `build-apple-auth-store.yml`):
+  - `/Library/Application Support/UniXNU/AppleAuthStore/libunixnu_apple_auth_store.dylib` (includes macOS process aliases + `+[AMSDevice deviceGUID]` per-device `en0` MAC fallback)
+  - `/usr/local/bin/unixnu-anisetted` (`127.0.0.1:6969`, LaunchDaemon `org.unixnu.anisetted`) — generates unique per-device IDs in `/private/var/db/unixnu-auth/adi/state.json` on first run (never hardcode device IDs)
+  - `/usr/local/bin/unixnu-sapd` (`127.0.0.1:8099`, LaunchDaemon `org.unixnu.sapd`) + FairPlay engines (`libCoreFP.so`, `libstoreapi.so`) in `/private/var/db/unixnu-auth/fp-engines/`
+- **Runtime flags in `/private/var/db/unixnu-auth/`** (seeded automatically by `UniXNU Updater.app` if absent):
+  - `auth_native_mode.txt` = `fast` — required for App Store native `/auth/v1/native/fast` login
+  - `cdpd_guard.txt` = `0` — disables iOS non-SEP `cdpd` short-circuit so macOS 27.3 can enroll into Octagon (`otctl status` → `State: Ready`) and sync iCloud Passwords/Keychain
+- **Writable `/Library/Apple` for `system_installd`**:
+  - On UniXNU Data volumes, `/System/Volumes/Data/Library/Apple` must be a **real writable directory** copied from `/System/Library/Templates/Data/Library/Apple`, NOT a symlink back to the read-only rootfs. Otherwise `system_installd` fails with `PKInstallErrorDomain Code=100` when creating `/Library/Apple/System/Library/InstallerSandboxes` (blocking Xcode first-launch packages and Apple `.pkg` installs).
+- **Rootfs free-space mirroring (`patches/xnu-12377/macos-rootfs-statfs-data-space.patch`)**:
+  - Mirrors `/System/Volumes/Data` block counts onto `/` in `vfs_getattr()` so `appstoreagent`, `installer`, and Finder see full Data volume capacity instead of the ~2.9 GB sealed System Cryptex DMG (fixes `ASDErrorDomain Code=706` when installing Xcode).
+- **Diagnostic triage**: Users can click **「导出诊断…」** (`⌘D`) in `UniXNU Updater.app` to export a redacted desktop report containing slot state, Ed25519 policy, `AppleAuthStore`/FairPlay status, `auth_native_mode.txt`/`cdpd_guard.txt`, `/Library/Apple` type, `df -h`, `otctl` state line, GPU bundle hashes, and `trust-registry.json`.
