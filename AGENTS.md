@@ -21,8 +21,12 @@
 4. **Gate 3 — Skip First-Boot Setup Assistant & ASK User for Locale / Timezone / Admin Password**:
    - Never leave a user stuck on macOS Setup Assistant. **Before configuring**, the AI MUST explicitly ask the user for: **(a) Admin password**, **(b) Timezone** (e.g. `Asia/Shanghai`), and **(c) Locale / Language** (e.g. `zh_CN`).
    - Then write `/private/var/db/.AppleSetupDone` + `com.apple.SetupAssistant` skip keys, apply `systemsetup -settimezone`, `AppleLocale`/`AppleLanguages`, `dscl . -passwd /Users/unixnu "<PASS>"`, and `SecureToken` fix (exact commands in [`docs/BUILD-GITHUB-ACTIONS.md` Step 3](docs/BUILD-GITHUB-ACTIONS.md)).
-5. **Gate 4 — Mandatory Userland Component Install & Strict Health Check (Prevent Lost Userland Patches)**:
-   - Flashing `boot.img` + `vendor_boot.img` **NEVER** installs userland components. After first boot and every update, you MUST run `sudo python3 scripts/install-userland-components.py --apply` followed by `python3 scripts/check-userland-components.py --strict` until it exits `0`, and install `UniXNU Updater.app` for AppleAuthStore 4-piece stack & future wireless OTA.
+5. **Gate 4 — Mandatory Companion Apps (`UniXNU Updater` + `UniXNU Doctor`), Userland Component Install & Safari/AppCryptex Check (DO NOT SKIP)**:
+   - Flashing `boot.img` + `vendor_boot.img` **NEVER** installs userland components, and AI agents frequently forget to `launchctl bootstrap` daemons or mount `AppCryptex` (breaking Safari).
+   - After first boot and every update, you **MUST**:
+     1. Run `sudo python3 scripts/install-userland-components.py --apply` followed by `python3 scripts/check-userland-components.py --strict` until it exits `0` (verifies both files AND `launchctl print system/<label>`).
+     2. Install **`UniXNU Updater.app`** (`https://github.com/TongHuaQWQ/UniXNU-Updater/releases`) into `/Applications/` (for AppleAuthStore 4-piece stack & future wireless OTA).
+     3. Install **`UniXNU Doctor.app`** (`https://github.com/TongHuaQWQ/UniXNU-Doctor/releases` — or let `UniXNU Updater` auto-install it) into `/Applications/` and run `"/Applications/UniXNU Doctor.app/Contents/MacOS/UniXNUDoctor" --cli` to verify all 20 items (including Qualcomm blobs, loaded daemons, and **Safari / `AppCryptex` mount** at `/System/Volumes/Preboot/Cryptexes/App`).
 
 ---
 

@@ -218,9 +218,9 @@ ls -lh out/uke/macos-27.3-uke/uke-macos_defconfig/kernel/kernel.macho
 > **⚠️ 防用户态补丁丢失铁律**：本地编译内核并重包 `vendor_boot.img` **完全不包含用户态组件**！
 > 无论你是首次装机还是本地编译更新，进系统后**必须**完成：
 > 1. **跳过 Setup Assistant 欢迎页面直进桌面**，且 AI **必须先向用户询问管理员密码、时区与地区语言**，再执行 [`docs/BUILD-GITHUB-ACTIONS.md` Step 3](BUILD-GITHUB-ACTIONS.md#-step-3首次进系统跳过欢迎页面直进桌面--询问地区时间管理员密码ai-必做)。
-> 2. **强制补齐并体检用户态组件**（旋转、SEP 密码同步、灵动岛、Gunyah、`UniXNU Updater.app`）：
+> 2. **强制补齐并体检用户态组件**（旋转、SEP 密码同步、灵动岛、Gunyah）并**必装 `UniXNU Updater.app` 与 `UniXNU Doctor.app`**：
 >    ```sh
 >    sudo python3 scripts/install-userland-components.py --apply
 >    python3 scripts/check-userland-components.py --strict
 >    ```
->    直到 `--strict` 退出码为 `0` 才算装机/更新完成！
+>    直到 `--strict` 退出码为 `0` 才算完成；随后将 [`UniXNU Updater.app`](https://github.com/TongHuaQWQ/UniXNU-Updater/releases) 与 [`UniXNU Doctor.app`](https://github.com/TongHuaQWQ/UniXNU-Doctor/releases) 装入 `/Applications/`：用 Updater 安装 **Apple ID / App Store / iCloud 套件**，再用 Doctor 跑一遍 20 项自检（含 **Safari `AppCryptex` 挂载**与守护进程加载态核验）！

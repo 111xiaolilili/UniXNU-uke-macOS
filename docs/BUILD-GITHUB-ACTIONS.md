@@ -128,7 +128,15 @@ sudo /usr/local/bin/uke-sep-tool status
 /usr/local/bin/uke-rotationsync --status
 ```
 
-4. **安装 `UniXNU Updater.app`**：从 [`TongHuaQWQ/UniXNU-Updater/releases`](https://github.com/TongHuaQWQ/UniXNU-Updater/releases) 下载最新版拖入 `/Applications/`，打开后一键安装 **Apple ID / App Store / iCloud 套件**（自动补齐 `AppleAuthStore` 四件套、FairPlay 引擎与 TrustCache 登记），此后所有更新均在平板端无线完成。
+4. **⛔ 必装两大配套软件（切勿漏装）**：
+   - **必装 `UniXNU Updater.app`**：从 [`TongHuaQWQ/UniXNU-Updater/releases`](https://github.com/TongHuaQWQ/UniXNU-Updater/releases) 下载最新版拖入 `/Applications/`，打开后一键安装 **Apple ID / App Store / iCloud 套件**（自动补齐 `AppleAuthStore` 四件套、FairPlay 引擎与 TrustCache 登记），此后所有内核与用户态更新均在平板端无线完成。
+   - **必装 `UniXNU Doctor.app`**：从 [`TongHuaQWQ/UniXNU-Doctor/releases`](https://github.com/TongHuaQWQ/UniXNU-Doctor/releases) 下载拖入 `/Applications/`（或直接在 `UniXNU Updater` 中收到并一键安装）。打开后执行 **20 项全栈深度自检**（自动检测高通私有固件、LaunchDaemon 是否真正加载、**Safari `AppCryptex` 是否正确挂载到 `/System/Volumes/Preboot/Cryptexes/App`**），若发现缺失项，直接点击「复制 AI 补全教程」或「导出诊断包」发给你的 AI 即可自动补齐。
+5. **Safari 浏览器挂载复核**：
+   ```sh
+   # 若 /Applications/Safari.app 悬空打不开而 /Volumes/AppCryptex 存在，执行绑定挂载：
+   ls -L /Applications/Safari.app/Contents/Info.plist || \
+     sudo mount -t bindfs /Volumes/AppCryptex /System/Volumes/Preboot/Cryptexes/App
+   ```
 
 > 相关文档：
 > - Windows WSL2 本地构建：[`docs/BUILD-WSL.md`](BUILD-WSL.md)

@@ -159,9 +159,9 @@ fastboot reboot
 
 > **⚠️ 防用户态补丁丢失铁律**：本地编译刷完内核后，用户态组件不会自动落盘！
 > 1. **跳过 Setup Assistant 欢迎页面直进桌面**：AI **必须先主动询问用户管理员密码、时区与地区语言**，再执行 [`docs/BUILD-GITHUB-ACTIONS.md` Step 3](BUILD-GITHUB-ACTIONS.md#-step-3首次进系统跳过欢迎页面直进桌面--询问地区时间管理员密码ai-必做)。
-> 2. **强制补齐并体检全部用户态组件**（自动旋转、SEP 密码同步、灵动岛、Gunyah、`UniXNU Updater.app`）：
+> 2. **强制补齐并体检全部用户态组件**（自动旋转、SEP 密码同步、灵动岛、Gunyah）并**必装 `UniXNU Updater.app` 与 `UniXNU Doctor.app`**：
 >    ```sh
 >    sudo python3 scripts/install-userland-components.py --apply
 >    python3 scripts/check-userland-components.py --strict
 >    ```
->    全部通过后，打开 `/Applications/UniXNU Updater.app` 安装 **Apple ID / App Store / iCloud 套件**，后续即可脱离电脑无线 OTA 更新。
+>    全部通过后，将 [`UniXNU Updater.app`](https://github.com/TongHuaQWQ/UniXNU-Updater/releases) 与 [`UniXNU Doctor.app`](https://github.com/TongHuaQWQ/UniXNU-Doctor/releases) 装入 `/Applications/`：用 Updater 安装 **Apple ID / App Store / iCloud 套件**，再用 Doctor 跑一遍 20 项全栈自检（含 Safari `AppCryptex` 挂载核验）。
