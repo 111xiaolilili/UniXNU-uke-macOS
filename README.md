@@ -6,7 +6,7 @@
 >
 > **Special Thanks:** Deep thanks to [**@Allenwdk**](https://github.com/Allenwdk) for pioneering and maintaining [`Allenwdk/UniXNU-uke`](https://github.com/Allenwdk/UniXNU-uke), [`Allenwdk/UniXNU-sm7675-common`](https://github.com/Allenwdk/UniXNU-sm7675-common), and [`Allenwdk/uefi-uke`](https://github.com/Allenwdk/uefi-uke), as well as the upstream [**UniXNU**](https://github.com/UniXNU/UniXNU) project.
 
-[中文文档 (README.zh-CN.md)](README.zh-CN.md) · [AI Agent Guide (AGENTS.md)](AGENTS.md) · [UniXNU Official Building Guide](https://unixnu.com/building) · [Device Repository Spec](https://unixnu.com/porting/device-repository)
+[中文文档 (README.zh-CN.md)](README.zh-CN.md) · [AI Agent Guide (AGENTS.md)](AGENTS.md) · [🌟 Cloud Linux CI Guide](docs/BUILD-GITHUB-ACTIONS.md) · [WSL2 Guide](docs/BUILD-WSL.md) · [macOS Local Guide](docs/BUILD-MACOS-LOCAL.md) · [UniXNU Building Guide](https://unixnu.com/building)
 
 > [!IMPORTANT]
 > **No Proprietary Assets Distributed:** This repository contains **only** board configuration, device trees, open-source drivers/probes, build scripts, and patches. Apple IPSW / KDK / trust cache / Data seed and Qualcomm signed firmware binaries (`gen71100`, modem, ADSP, WCN6750, sensors) must be supplied locally from your own device/Apple downloads and are never committed to any repository.
@@ -36,7 +36,12 @@
 
 ---
 
-## 2. Build & Packaging Guide (GitHub CI / AI Agent / Local Build)
+## 2. Build & Packaging Guide (Cloud Linux CI / WSL2 / macOS Local)
+
+> **Step-by-step anti-skip guides (mandatory latest pull, Actions-style Qualcomm firmware extraction, skip Setup Assistant + locale/timezone/password prompt, mandatory userland check)**:
+> - 🌟 **[GitHub Actions Pure Linux Cloud Build (Recommended — ~8 min, zero queue)](docs/BUILD-GITHUB-ACTIONS.md)**
+> - **[Windows WSL2 (Ubuntu) Local Build Guide](docs/BUILD-WSL.md)**
+> - **[macOS (Xcode) Local Build Guide](docs/BUILD-MACOS-LOCAL.md)**
 
 This repository decouples the **16 KiB XNU kernel** and **`NativeAdrenoMetalV2` GPU plugin** into independent workflows so either can be built or updated without rebuilding the other.
 
