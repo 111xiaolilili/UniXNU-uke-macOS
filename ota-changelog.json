@@ -129,7 +129,7 @@
     {
       "id": "dynamic-island-bind-mount",
       "name": "灵动岛 bindfs 挂载器 (uke-bind-mount)",
-      "version": "0.0.1",
+      "version": "0.0.2",
       "kind": "file",
       "category": "npu",
       "url": "https://raw.githubusercontent.com/TongHuaQWQ/UniXNU-uke-macOS/main/prebuilt/userland/uke-bind-mount",
@@ -138,7 +138,7 @@
       "install_path": "/private/var/ngpu/npu/bin/uke-bind-mount",
       "mode": "0755",
       "ed25519_sig": "uxsig1:XJ8qhkGLH6efB0Y0k2jCs2cAGuftdOPywgY4qgE99LiNTwxqkf//fNwcSfQJrfAxFmOrnHhcyY7cHkFoAQLvDw==",
-      "notes": "热更新；该二进制带 com.apple.private.bindfs-allow，CDHash 必须已在 trustcache 中（r24 已知 CDHash 181683a7fbc26a77e24c1034a867243a8915e032）。 用户态组件热更新（SHA-256 + Ed25519 已签名）。"
+      "notes": "自动登记 CDHash（181683a7...）至 trust-registry.json 并在 UniXNU Updater >= v0.4.12 中自动重封备用槽 TrustCache，重启生效。 用户态组件热更新（SHA-256 + Ed25519 已签名）。"
     },
     {
       "id": "dynamic-island-plist",

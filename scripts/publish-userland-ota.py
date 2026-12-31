@@ -60,11 +60,10 @@ PACKAGES = [
      "灵动岛自补丁工具 (uke-island-setup)",
      "/private/var/ngpu/npu/bin/uke-island-setup", "0755", "", "npu",
      "纯用户态工具，热更新。"),
-    ("prebuilt/userland/uke-bind-mount", "dynamic-island-bind-mount", "0.0.1",
+    ("prebuilt/userland/uke-bind-mount", "dynamic-island-bind-mount", "0.0.2",
      "灵动岛 bindfs 挂载器 (uke-bind-mount)",
      "/private/var/ngpu/npu/bin/uke-bind-mount", "0755", "", "npu",
-     "热更新；该二进制带 com.apple.private.bindfs-allow，CDHash 必须已在 "
-     "trustcache 中（r24 已知 CDHash 181683a7fbc26a77e24c1034a867243a8915e032）。"),
+     "自动登记 CDHash（181683a7...）至 trust-registry.json 并在 UniXNU Updater >= v0.4.12 中自动重封备用槽 TrustCache，重启生效。"),
     ("tools/dynamic-island/org.unixnu.dynamic-island.plist", "dynamic-island-plist", "0.0.1",
      "灵动岛守护配置 (org.unixnu.dynamic-island)",
      "/Library/LaunchDaemons/org.unixnu.dynamic-island.plist", "0644", "", "npu",
