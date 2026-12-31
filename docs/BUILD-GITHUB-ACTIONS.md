@@ -131,11 +131,14 @@ sudo /usr/local/bin/uke-sep-tool status
 4. **⛔ 必装两大配套软件（切勿漏装）**：
    - **必装 `UniXNU Updater.app`**：从 [`TongHuaQWQ/UniXNU-Updater/releases`](https://github.com/TongHuaQWQ/UniXNU-Updater/releases) 下载最新版拖入 `/Applications/`，打开后一键安装 **Apple ID / App Store / iCloud 套件**（自动补齐 `AppleAuthStore` 四件套、FairPlay 引擎与 TrustCache 登记），此后所有内核与用户态更新均在平板端无线完成。
    - **必装 `UniXNU Doctor.app`**：从 [`TongHuaQWQ/UniXNU-Doctor/releases`](https://github.com/TongHuaQWQ/UniXNU-Doctor/releases) 下载拖入 `/Applications/`（或直接在 `UniXNU Updater` 中收到并一键安装）。打开后执行 **20 项全栈深度自检**（自动检测高通私有固件、LaunchDaemon 是否真正加载、**Safari `AppCryptex` 是否正确挂载到 `/System/Volumes/Preboot/Cryptexes/App`**），若发现缺失项，直接点击「复制 AI 补全教程」或「导出诊断包」发给你的 AI 即可自动补齐。
-5. **Safari 浏览器挂载复核**：
+5. **Safari 浏览器挂载复核（官方 `macos-app-cryptex.patch` 路径）**：
    ```sh
-   # 若 /Applications/Safari.app 悬空打不开而 /Volumes/AppCryptex 存在，执行绑定挂载：
-   ls -L /Applications/Safari.app/Contents/Info.plist || \
-     sudo mount -t bindfs /Volumes/AppCryptex /System/Volumes/Preboot/Cryptexes/App
+   # 正常情况下内核启动时已自动将 AppCryptex 以只读 APFS (nobrowse) 挂到 /System/Volumes/Preboot/Cryptexes/App；
+   # 若运行期间被重挂到 /Volumes/AppCryptex 导致默认入口悬空，关闭 Safari 后按官方挂载点恢复：
+   ls -L /Applications/Safari.app/Contents/Info.plist || {
+     DEV=$(diskutil info /Volumes/AppCryptex | awk -F': *' '/Device Node/{print $2}')
+     sudo diskutil unmount "$DEV" && sudo mount_apfs -o rdonly,nobrowse "$DEV" /System/Volumes/Preboot/Cryptexes/App
+   }
    ```
 
 > 相关文档：
