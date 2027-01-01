@@ -167,6 +167,7 @@ jobs:
               kernel=str(kernel), kernel_arg=[], data_ramdisk=str(seed),
               owner_trust_cache=str(trust), trust_cache=None, gpu_addon=(str(addon) if addon else None),
               unique_chip_id=os.environ['CHIP_ID'], skip_setup=False, uefi=str(uefi),
+              local_module=None, local=None,
           )
           ctx = config.Context(args)
           ctx.uefi = uefi
