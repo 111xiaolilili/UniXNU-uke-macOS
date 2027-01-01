@@ -1,0 +1,199 @@
+name: build-uke-payload
+
+# Assemble the UniXNU boot payload (FAT volume inside vendor_boot) from CI inputs:
+#   - prelinked macOS 27.3 kernel (upstream build-uke-kernel-linux artifact)
+#   - macOS Data seed 192 GiB (this fork's build-data-seed artifact)
+#   - macOS 27 GPU addon + its CDHashes (this fork's build-macos27-gpu-addon artifact)
+#   - Apple trust bundle (inputs/apple-trust.bundle, branch `inputs`)
+#   - root policy bundle (inputs/root-policies.bin, branch `inputs`)
+# Produces payload-first.img (one-shot data-reset=1) and payload-daily.img.
+
+on:
+  workflow_dispatch:
+    inputs:
+      chip_id:
+        description: '64-bit platform seed (hex without 0x)'
+        required: true
+      seed_run_id:
+        description: 'run id that produced uke-macos-data-seed-192g'
+        required: true
+      gpu_run_id:
+        description: 'run id that produced macos27-gpu-addon (empty = build without GPU addon)'
+        required: false
+        default: ''
+      kernel_run_id:
+        description: 'upstream run id that produced the kernel artifact'
+        required: true
+        default: '52761672662'
+      kernel_artifact:
+        description: 'upstream kernel artifact name'
+        required: true
+        default: 'uke-kernel-min-linux'
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  payload:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - name: Check out device repository (fork main)
+        uses: actions/checkout@v4
+        with:
+          repository: 111xiaolilili/UniXNU-uke-macOS
+          ref: main
+          path: UniXNU-uke
+
+      - name: Check out inputs branch
+        uses: actions/checkout@v4
+        with:
+          repository: 111xiaolilili/UniXNU-uke-macOS
+          ref: inputs
+          path: inputs
+
+      - name: Check out UniXNU core
+        uses: actions/checkout@v4
+        with:
+          repository: TongHuaQWQ/UniXNU
+          ref: macos
+          path: UniXNU
+
+      - name: Fetch uefi-uke Font.h (sparse)
+        run: |
+          set -eux
+          git clone --depth 1 --filter=blob:none --sparse https://github.com/Allenwdk/uefi-uke.git uefi-uke
+          git -C uefi-uke sparse-checkout set Silicon/Silicium/SiliciumPkg/Library/FrameBufferSerialPortLib
+          ls -l uefi-uke/Silicon/Silicium/SiliciumPkg/Library/FrameBufferSerialPortLib/Font.h
+
+      - name: Install host tools
+        run: |
+          set -eux
+          sudo apt-get update
+          sudo apt-get install -y mtools device-tree-compiler clang lld llvm
+          for t in dtc mformat mcopy clang ld.lld llvm-objcopy llvm-nm llvm-size llvm-readelf; do command -v "$t" >/dev/null || { echo "missing $t"; exit 1; }; done
+
+      - name: Download upstream kernel artifact
+        uses: actions/download-artifact@v4
+        with:
+          repository: TongHuaQWQ/UniXNU-uke-macOS
+          run-id: ${{ inputs.kernel_run_id }}
+          name: ${{ inputs.kernel_artifact }}
+          github-token: ${{ secrets.UPSTREAM_READ_TOKEN }}
+          path: kernel
+
+      - name: Download data seed artifact
+        uses: actions/download-artifact@v4
+        with:
+          run-id: ${{ inputs.seed_run_id }}
+          name: uke-macos-data-seed-192g
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: seed
+
+      - name: Download gpu addon artifact
+        if: ${{ inputs.gpu_run_id != '' }}
+        uses: actions/download-artifact@v4
+        with:
+          run-id: ${{ inputs.gpu_run_id }}
+          name: macos27-gpu-addon
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: addon
+
+      - name: List inputs
+        run: |
+          find kernel seed inputs -maxdepth 3 -type f -printf '%p %s\n' | sort
+          if [ -d addon ]; then find addon -maxdepth 3 -type f -printf '%p %s\n' | sort; fi
+
+      - name: Build owner trust bundle (append addon CDHashes)
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json, subprocess
+          from pathlib import Path
+          addon_cdh = Path('addon/cdhashes.json')
+          hashes = []
+          if addon_cdh.is_file():
+              raw = json.loads(addon_cdh.read_text())['cdhashes']
+              if isinstance(raw, dict):
+                  raw = list(raw.values())
+              for item in raw:
+                  if isinstance(item, dict):
+                      item = item.get('cdhash') or item.get('hash')
+                  item = str(item).strip().lower()
+                  assert item and all(c in '0123456789abcdef' for c in item), item
+                  hashes.append(item)
+          print('addon cdhashes:', hashes)
+          if hashes:
+              subprocess.run(['python3', 'UniXNU/scripts/trust-append-module.py', 'inputs/apple-trust.bundle', 'owner-trust.bundle', *hashes], check=True)
+          else:
+              Path('owner-trust.bundle').write_bytes(Path('inputs/apple-trust.bundle').read_bytes())
+          print('trust bundle bytes:', Path('owner-trust.bundle').stat().st_size)
+          PY
+
+      - name: Build payload variants
+        env:
+          CHIP_ID: ${{ inputs.chip_id }}
+        run: |
+          set -euo pipefail
+          mkdir -p artifact
+          python3 - <<'PY'
+          import os, sys, shutil, argparse
+          from pathlib import Path
+          CORE = Path('UniXNU').resolve()
+          DEV = Path('UniXNU-uke').resolve()
+          sys.path.insert(0, str(CORE / 'scripts'))
+          from unixnu import config, payload, runtime
+          kernel = next(Path('kernel').rglob('kernel.macho'))
+          seed = next(Path('seed').rglob('data.dbr'))
+          addon = next(Path('addon').rglob('gpuaddon-macos27.bin'), None) if Path('addon').is_dir() else None
+          trust = Path('owner-trust.bundle').resolve()
+          uefi = Path('uefi-uke').resolve()
+          print('kernel', kernel, kernel.stat().st_size)
+          print('seed', seed, seed.stat().st_size)
+          print('addon', addon, addon.stat().st_size if addon else None)
+          print('trust', trust, trust.stat().st_size)
+          common = ['gpu-metal=2', 'native-ufs-mcq=0', '-v', '-uketextconsole', 'bluetooth=0']
+          variants = {
+              'first': common + ['data-reset=1', 'data-fua=1'],
+              'daily': common,
+          }
+          args = argparse.Namespace(
+              command='build', device=str(DEV), out=None, config=None, target=None, jobs=2,
+              os='macos-27.3-uke', name=None,
+              kernel=str(kernel), kernel_arg=[], data_ramdisk=str(seed),
+              owner_trust_cache=str(trust), trust_cache=None, gpu_addon=(str(addon) if addon else None),
+              unique_chip_id=os.environ['CHIP_ID'], skip_setup=False, uefi=str(uefi),
+          )
+          ctx = config.Context(args)
+          ctx.uefi = uefi
+          ctx.logs.mkdir(parents=True, exist_ok=True)
+          tree_scripts = ctx.tree / 'scripts'
+          tree_scripts.mkdir(parents=True, exist_ok=True)
+          for name in ('patch-xnu-entry-probe.py', 'seal-source-crypto-kernel.py', 'kernel_target.py'):
+              shutil.copyfile(CORE / 'scripts' / name, tree_scripts / name)
+          runtime.prepare(ctx, kernel_build=False)
+          out = ctx.work / 'payload'
+          for variant, extra in variants.items():
+              print('=== building variant', variant, extra, flush=True)
+              args.kernel_arg = extra
+              img = payload.build(ctx)
+              shutil.copyfile(img, Path('artifact') / f'payload-{variant}.img')
+              shutil.copyfile(out / 'payload.json', Path('artifact') / f'payload-{variant}.json')
+              for logname in ('payload-patch.log', 'payload-seal.log'):
+                  p = ctx.logs / logname
+                  if p.is_file():
+                      shutil.copyfile(p, Path('artifact') / f'{variant}-{logname}')
+          print('ALL DONE')
+          PY
+          ls -l artifact
+
+      - name: Show payload reports
+        run: cat artifact/payload-*.json
+
+      - name: Upload payload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: uke-payload
+          path: artifact/**
+          retention-days: 14
