@@ -1,4 +1,4 @@
-name: build-uke-payload
+﻿name: build-uke-payload
 
 # Assemble the UniXNU boot payload (FAT volume inside vendor_boot) from CI inputs:
 #   - prelinked macOS 27.3 kernel (upstream build-uke-kernel-linux artifact)
@@ -161,7 +161,7 @@ jobs:
           ctx.logs.mkdir(parents=True, exist_ok=True)
           tree_scripts = ctx.tree / 'scripts'
           tree_scripts.mkdir(parents=True, exist_ok=True)
-          for name in ('patch-xnu-entry-probe.py', 'seal-source-crypto-kernel.py'):
+          for name in ('patch-xnu-entry-probe.py', 'seal-source-crypto-kernel.py', 'kernel_target.py'):
               shutil.copyfile(CORE / 'scripts' / name, tree_scripts / name)
           runtime.prepare(ctx, kernel_build=False)
           out = ctx.work / 'payload'
