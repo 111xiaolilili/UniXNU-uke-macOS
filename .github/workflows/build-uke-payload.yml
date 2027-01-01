@@ -60,6 +60,20 @@ jobs:
           ref: macos
           path: UniXNU
 
+      - name: Allow M (middle) cluster type in ADT generator
+        run: |
+          set -eux
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path('UniXNU/scripts/unixnu/devicetree.py')
+          s = p.read_text()
+          old = "if kind not in (['E'], ['P']):"
+          assert old in s, 'cluster-type validation line not found'
+          s = s.replace(old, "if kind not in (['E'], ['P'], ['M']):")
+          p.write_text(s)
+          print('devicetree.py now accepts E/P/M')
+          PY
+
       - name: Fetch uefi-uke Font.h (sparse)
         run: |
           set -eux
