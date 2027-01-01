@@ -102,7 +102,10 @@ jobs:
 
       - name: List inputs
         run: |
-          find kernel seed inputs -maxdepth 3 -type f -printf '%p %s\n' | sort
+          cp inputs/inputs/apple-trust.bundle inputs/apple-trust.bundle
+          cp inputs/inputs/root-policies.bin inputs/root-policies.bin
+          ls -l inputs/apple-trust.bundle inputs/root-policies.bin
+          find kernel seed inputs -maxdepth 3 -type f -printf '%p %s\n' | sort | head -40
           if [ -d addon ]; then find addon -maxdepth 3 -type f -printf '%p %s\n' | sort; fi
 
       - name: Build owner trust bundle (append addon CDHashes)
