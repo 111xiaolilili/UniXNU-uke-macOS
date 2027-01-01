@@ -158,7 +158,7 @@ jobs:
           print('trust', trust, trust.stat().st_size)
           common = ['gpu-metal=2', 'native-ufs-mcq=0', '-v', '-uketextconsole', 'bluetooth=0']
           variants = {
-              'first': common + ['data-reset=1', 'data-fua=1'],
+              'first': common + ['data-reset=1'],
               'daily': common,
           }
           args = argparse.Namespace(
