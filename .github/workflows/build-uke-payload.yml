@@ -174,8 +174,15 @@ jobs:
           ctx.logs.mkdir(parents=True, exist_ok=True)
           tree_scripts = ctx.tree / 'scripts'
           tree_scripts.mkdir(parents=True, exist_ok=True)
-          for name in ('patch-xnu-entry-probe.py', 'seal-source-crypto-kernel.py', 'kernel_target.py'):
-              shutil.copyfile(CORE / 'scripts' / name, tree_scripts / name)
+          for base in (CORE / 'scripts', DEV / 'scripts'):
+              if not base.is_dir():
+                  continue
+              for p in base.rglob('*'):
+                  if p.is_dir() or '__pycache__' in p.parts:
+                      continue
+                  dst = tree_scripts / p.relative_to(base)
+                  dst.parent.mkdir(parents=True, exist_ok=True)
+                  shutil.copy2(p, dst)
           pol_dir = ctx.tree / 'build' / 'sheng-source-storage'
           pol_dir.mkdir(parents=True, exist_ok=True)
           shutil.copyfile(Path('inputs/root-policies.bin').resolve(), pol_dir / 'root-policies.bin')
