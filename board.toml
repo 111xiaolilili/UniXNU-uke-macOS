@@ -594,7 +594,8 @@ dram_base = "0x80000000"             # Matches dts/uke.dts memory@80000000.
 skip_setup_tool = "scripts/seed-data-skip-setup.py"   # used by --skip-setup
 panic_screen = false                 # temporarily off: stage3 probe + panic screen exceeds padding (0xa68 > 0xa40)
 entry_probe_reset_delay = 5
-entry_probe_reset_after = "_PE_set_kc_header"
+entry_probe_reset_after = "_static_if_init"
+entry_probe_reset_before = true
 entry_probe_reset_in = "_arm_init"
 entry_probe_reset_occurrence = 1
 # The signed root-policy bundle build-sheng-source-storage.py writes: with
