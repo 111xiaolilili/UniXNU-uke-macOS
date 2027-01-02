@@ -593,8 +593,8 @@ dram_size = "0x80000000"             # Low 2 GiB DRAM bank (0x80000000-0x1000000
 dram_base = "0x80000000"             # Matches dts/uke.dts memory@80000000.
 skip_setup_tool = "scripts/seed-data-skip-setup.py"   # used by --skip-setup
 panic_screen = false                 # temporarily off: stage3 probe + panic screen exceeds padding (0xa68 > 0xa40)
-entry_probe_reset_delay = 5          # debug: stage3 probe resets 5 s after MMU-on (proves post-MMU execution)
-entry_probe_reset_after = "_arm_vm_init"  # debug: stage4 probe, reset 5 s after this call returns in _arm_init
+entry_probe_reset_delay = 5
+entry_probe_reset_after = "_ml_parse_cpu_topology"
 entry_probe_reset_in = "_arm_init"
 entry_probe_reset_occurrence = 1
 # The signed root-policy bundle build-sheng-source-storage.py writes: with
