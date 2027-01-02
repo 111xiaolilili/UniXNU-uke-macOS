@@ -593,6 +593,7 @@ dram_size = "0x80000000"             # Low 2 GiB DRAM bank (0x80000000-0x1000000
 dram_base = "0x80000000"             # Matches dts/uke.dts memory@80000000.
 skip_setup_tool = "scripts/seed-data-skip-setup.py"   # used by --skip-setup
 panic_screen = true                  # native XNU panic output; Font.h is vendored in scripts/
+entry_probe_reset_delay = 5          # debug: stage3 probe resets 5 s after MMU-on (proves post-MMU execution)
 # The signed root-policy bundle build-sheng-source-storage.py writes: with
 # XNU_SOURCE_STORAGE_TABLES=userdata only the 544-byte header of each policy travels here, as
 # Payloads/kernel.macho.vroot, and payload.py:155-158 refuses a bundle whose header count or length does
